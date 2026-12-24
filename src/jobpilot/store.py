@@ -7,13 +7,14 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+from jobpilot.enrich import ENRICH_VERSION, Enrichment, enrich
 from jobpilot.migrations import jd_hash, migrate
 from jobpilot.models import JobPosting, Stage
 
 _CONTENT_COLS = (
     "company", "title", "location", "remote", "workplace_type", "department", "employment_type",
     "description", "compensation", "url", "apply_url", "apply_method", "posted_at", "fingerprint", "raw",
-    "jd_hash",
+    "jd_hash", "posted_at_source", "enrich_json",
 )
 
 
@@ -40,6 +41,8 @@ def _content(job: JobPosting) -> dict:
         "fingerprint": job.fingerprint,
         "raw": json.dumps(job.raw, ensure_ascii=False),
         "jd_hash": jd_hash(job.description),
+        "posted_at_source": job.posted_at_source,
+        "enrich_json": (job.enrichment or enrich(job)).model_dump_json(),
     }
 
 
@@ -186,16 +189,33 @@ class Store:
         return len(gone)
 
     def set_stage(self, job_id: str, stage: Stage, reasons: list[str] | None = None):
+        self.set_stages([(job_id, stage, reasons)])
+
+    def set_stages(self, updates: list[tuple[str, Stage, list[str] | None]]):
+        """Apply many stage changes in one transaction (one event per actual change)."""
         with self.db:
-            row = self.db.execute("SELECT stage FROM jobs WHERE id = ?", (job_id,)).fetchone()
-            if row is None:
-                raise KeyError(job_id)
-            self.db.execute(
-                "UPDATE jobs SET stage = ?, filter_reasons = ? WHERE id = ?",
-                (stage.value, json.dumps(reasons or []), job_id),
-            )
-            if row["stage"] != stage.value:
-                self._event(job_id, "stage", row["stage"], stage.value, reasons=reasons or [])
+            for job_id, stage, reasons in updates:
+                row = self.db.execute("SELECT stage FROM jobs WHERE id = ?", (job_id,)).fetchone()
+                if row is None:
+                    raise KeyError(job_id)
+                self.db.execute(
+                    "UPDATE jobs SET stage = ?, filter_reasons = ? WHERE id = ?",
+                    (stage.value, json.dumps(reasons or []), job_id),
+                )
+                if row["stage"] != stage.value:
+                    self._event(job_id, "stage", row["stage"], stage.value, reasons=reasons or [])
+
+    def reenrich(self, force: bool = False) -> int:
+        """Recompute enrichment from the stored raw payload for rows that lack it or were
+        enriched by an older extractor version. Returns rows updated."""
+        rows = self.db.execute("SELECT * FROM jobs").fetchall()
+        todo = [r for r in rows if force or load_enrichment(r) is None]
+        with self.db:
+            for r in todo:
+                job = row_to_posting(r, with_raw=True)
+                self.db.execute("UPDATE jobs SET enrich_json = ? WHERE id = ?",
+                                (enrich(job).model_dump_json(), r["id"]))
+        return len(todo)
 
     # ---- reads --------------------------------------------------------------
 
@@ -237,7 +257,7 @@ class Store:
         return out
 
 
-def row_to_posting(row: sqlite3.Row) -> JobPosting:
+def row_to_posting(row: sqlite3.Row, with_raw: bool = False) -> JobPosting:
     from jobpilot.textutil import parse_datetime
 
     return JobPosting(
@@ -257,4 +277,15 @@ def row_to_posting(row: sqlite3.Row) -> JobPosting:
         apply_url=row["apply_url"] or "",
         apply_method=row["apply_method"],
         posted_at=parse_datetime(row["posted_at"]),
+        posted_at_source=row["posted_at_source"] or "",
+        raw=json.loads(row["raw"]) if with_raw and row["raw"] else {},
+        enrichment=None if with_raw else load_enrichment(row),
     )
+
+
+def load_enrichment(row: sqlite3.Row) -> Enrichment | None:
+    """Stored enrichment, or None if missing or produced by an older extractor version."""
+    if not row["enrich_json"]:
+        return None
+    e = Enrichment.model_validate_json(row["enrich_json"])
+    return e if e.version == ENRICH_VERSION else None

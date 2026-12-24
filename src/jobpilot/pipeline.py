@@ -39,15 +39,18 @@ def run_filters(ws: Workspace, store: Store, refilter: bool = False) -> dict[str
     """Move DISCOVERED jobs to SHORTLISTED or FILTERED_OUT. With refilter, also re-check
     jobs already sorted by an earlier run (useful after editing preferences)."""
     prefs = ws.preferences()
+    store.reenrich()  # no-op unless rows predate the current extractors
     stages = [Stage.DISCOVERED.value]
     if refilter:
         stages += [Stage.SHORTLISTED.value, Stage.FILTERED_OUT.value]
     counts = {"shortlisted": 0, "filtered_out": 0}
+    updates = []
     for row in store.query(stages=stages, limit=None):
         if row["duplicate_of"] or row["already_applied"]:
             continue  # stays filtered out; reasons were set at discovery
         res = apply_filters(row_to_posting(row), prefs)
         stage = Stage.SHORTLISTED if res.passed else Stage.FILTERED_OUT
-        store.set_stage(row["id"], stage, res.reasons)
+        updates.append((row["id"], stage, res.reasons))
         counts[stage.value] += 1
+    store.set_stages(updates)
     return counts

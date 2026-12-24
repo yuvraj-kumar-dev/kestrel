@@ -60,6 +60,7 @@ class LeverSource(Source):
                     apply_url=j.get("applyUrl") or f"{j.get('hostedUrl', '')}/apply",
                     apply_method=ApplyMethod.LEVER_FORM,
                     posted_at=parse_datetime(j.get("createdAt")),
+                    posted_at_source="createdAt",
                     raw=j,
                 )
             )

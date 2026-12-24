@@ -45,6 +45,7 @@ class AshbySource(Source):
                     apply_url=j.get("applyUrl") or f"{j.get('jobUrl', '')}/application",
                     apply_method=ApplyMethod.ASHBY_FORM,
                     posted_at=parse_datetime(j.get("publishedAt")),
+                    posted_at_source="publishedAt",
                     raw=j,
                 )
             )

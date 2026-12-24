@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from jobpilot.enrich import Enrichment
+
 
 class Stage(StrEnum):
     DISCOVERED = "discovered"
@@ -52,7 +54,9 @@ class JobPosting(BaseModel):
     apply_url: str
     apply_method: ApplyMethod = ApplyMethod.EXTERNAL
     posted_at: datetime | None = None
+    posted_at_source: str = ""  # which source field posted_at came from
     raw: dict = Field(default_factory=dict, exclude=True)
+    enrichment: Enrichment | None = None
 
     @property
     def id(self) -> str:

@@ -15,7 +15,7 @@ from jobpilot.config import NotInitialized, ProfileError, Workspace, init_worksp
 from jobpilot.models import Stage
 from jobpilot.profile import validate_profile
 from jobpilot.sources import parse_board_ref
-from jobpilot.store import Store
+from jobpilot.store import Store, load_enrichment
 
 app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every submission.",
                   no_args_is_help=True)
@@ -145,6 +145,15 @@ def filter_cmd(all_: bool = typer.Option(False, "--all", help="Re-check jobs alr
     store.close()
 
 
+@app.command("enrich")
+def enrich_cmd(force: bool = typer.Option(False, help="Recompute every job, not only stale ones.")):
+    """Re-run location, pay, sponsorship, clearance and seniority parsing on stored jobs."""
+    _, store = _open()
+    n = store.reenrich(force=force)
+    console.print(f"Enriched {n} job(s).")
+    store.close()
+
+
 @app.command()
 def jobs(
     stage: list[str] = typer.Option(["shortlisted"], "--stage", "-s",
@@ -192,6 +201,17 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
     reasons = json.loads(r["filter_reasons"])
     if reasons:
         console.print(f"Filter notes: {'; '.join(reasons)}")
+    e = load_enrichment(r)
+    if e:
+        loc = e.location
+        remote = (f"remote ({'anywhere' if loc.remote_scope == 'global' else ', '.join(loc.remote_regions)})"
+                  if loc.remote else "on-site" + (" / hybrid" if loc.hybrid else ""))
+        pay = (f"{e.comp.currency} {e.comp.annual_min:,.0f}-{e.comp.annual_max:,.0f}/yr ({e.comp.source})"
+               if e.comp else "not stated")
+        console.print(f"Parsed: {remote}; countries {', '.join(loc.countries) or '?'}; pay {pay}; "
+                      f"sponsorship {e.sponsorship.status}; clearance {e.clearance.status}; "
+                      f"seniority {e.seniority.level or '?'}"
+                      + (f", {e.seniority.years_min}+ yrs" if e.seniority.years_min else ""))
     console.print(f"Posting: {r['url']}\nApply:   {r['apply_url']} ({r['apply_method']})\n")
     console.print(r["description"])
     store.close()

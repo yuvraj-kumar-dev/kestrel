@@ -39,7 +39,9 @@ class GreenhouseSource(Source):
                     # not the company's custom careers page.
                     apply_url=hosted,
                     apply_method=ApplyMethod.GREENHOUSE_FORM,
+                    # updated_at changes on every edit: only a low-confidence fallback
                     posted_at=parse_datetime(j.get("first_published") or j.get("updated_at")),
+                    posted_at_source="first_published" if j.get("first_published") else "updated_at",
                     raw=j,
                 )
             )

@@ -118,11 +118,20 @@ def _v4_reposts(db: sqlite3.Connection):
     """)
 
 
+def _v5_enrichment(db: sqlite3.Connection):
+    """Deterministic eligibility fields (1.5-07). Filled on the next discover or `jobpilot enrich`."""
+    _script(db, """
+    ALTER TABLE jobs ADD COLUMN posted_at_source TEXT;
+    ALTER TABLE jobs ADD COLUMN enrich_json TEXT
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
     _v3_liveness,
     _v4_reposts,
+    _v5_enrichment,
 ]
 
 LATEST = len(MIGRATIONS)

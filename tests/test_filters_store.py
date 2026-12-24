@@ -115,3 +115,65 @@ def test_new_listing_matching_submitted_job_is_flagged(tmp_path):
     row = store.get("greenhouse:acme:2")
     assert row["already_applied"] == 1 and row["stage"] == Stage.FILTERED_OUT
     assert "already applied" in row["filter_reasons"]
+
+
+# ---- filters on enriched fields (1.5-07) ------------------------------------
+
+def test_remote_scope_vs_remote_regions():
+    emea = job(location="Remote, EMEA")
+    us = job(location="US - Remote")
+    prefs = Preferences(remote_only=True, remote_regions=["US"])
+    assert not apply_filters(emea, prefs, NOW).passed
+    assert "remote only within EMEA" in apply_filters(emea, prefs, NOW).reasons[0]
+    assert apply_filters(us, prefs, NOW).passed
+    # home_country stands in for remote_regions; an on-site option at home also passes
+    assert not apply_filters(emea, Preferences(home_country="US"), NOW).passed
+    assert apply_filters(job(location="New York / Remote (EU)"), Preferences(home_country="US"), NOW).passed
+    assert not apply_filters(job(location="London, UK"), Preferences(home_country="US"), NOW).passed
+
+
+def test_preferred_city_aliases():
+    assert apply_filters(job(location="New York City"), Preferences(locations=["NYC"]), NOW).passed
+    assert apply_filters(job(location="San Francisco, CA"), Preferences(locations=["United States"]), NOW).passed
+
+
+def test_salary_floor():
+    paid = job(description="The salary range for this role is $120,000 - $140,000.")
+    assert not apply_filters(paid, Preferences(salary_floor=150000), NOW).passed
+    assert apply_filters(paid, Preferences(salary_floor=130000), NOW).passed
+    unknown = job(description="Great benefits.")
+    assert apply_filters(unknown, Preferences(salary_floor=150000), NOW).passed
+    assert not apply_filters(unknown, Preferences(salary_floor=150000, salary_unknown_policy="fail"), NOW).passed
+    eur = job(description="Salary range €90,000 - €110,000.")
+    assert apply_filters(eur, Preferences(salary_floor=150000), NOW).passed  # other currency counts as unknown
+
+
+def test_sponsorship_and_clearance():
+    no_visa = job(description="We are unable to sponsor visas for this role.")
+    assert not apply_filters(no_visa, Preferences(needs_sponsorship=True), NOW).passed
+    assert apply_filters(no_visa, Preferences(), NOW).passed
+    cleared = job(description="Active TS/SCI with polygraph.")
+    assert not apply_filters(cleared, Preferences(), NOW).passed  # exclude_clearance defaults to true
+    assert apply_filters(cleared, Preferences(exclude_clearance=False), NOW).passed
+    nice = job(description="Security clearance is a plus.")
+    assert apply_filters(nice, Preferences(), NOW).passed
+
+
+def test_seniority_band():
+    prefs = Preferences(seniority_min="senior", seniority_max="staff")
+    assert apply_filters(job(title="Senior Data Engineer"), prefs, NOW).passed
+    assert apply_filters(job(title="Staff Data Engineer"), prefs, NOW).passed
+    assert not apply_filters(job(title="Data Engineer II"), prefs, NOW).passed
+    assert not apply_filters(job(title="Director of Data Engineering"), prefs, NOW).passed
+    assert apply_filters(job(title="Data Engineer"), prefs, NOW).passed  # unknown level passes
+
+
+def test_enrichment_is_stored_and_reloaded(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.upsert([job(location="US - Remote", description="Salary range $100,000 - $120,000.")])
+    from jobpilot.store import row_to_posting
+    loaded = row_to_posting(store.get("1"))
+    assert loaded.enrichment.location.remote_regions == ["US"]
+    assert loaded.enrichment.comp.annual_max == 120000
+    store.db.execute("UPDATE jobs SET enrich_json = NULL")
+    assert store.reenrich() == 1 and store.reenrich() == 0
