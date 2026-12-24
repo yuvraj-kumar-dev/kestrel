@@ -29,6 +29,10 @@ class ApplyMethod(StrEnum):
     GREENHOUSE_FORM = "greenhouse_form"
     LEVER_FORM = "lever_form"
     ASHBY_FORM = "ashby_form"
+    SMARTRECRUITERS_FORM = "smartrecruiters_form"
+    RECRUITEE_FORM = "recruitee_form"
+    WORKABLE_FORM = "workable_form"
+    PERSONIO_FORM = "personio_form"
     WORKDAY_ASSISTED = "workday_assisted"
     INDEED_ASSISTED = "indeed_assisted"
     EXTERNAL = "external"  # unknown site, manual only

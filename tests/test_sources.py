@@ -95,3 +95,16 @@ def test_watchlist_display_name():
     report = fetch_watchlist(["lever:acme=ACME Robotics"], client=client)
     assert report.jobs[0].company == "ACME Robotics"
     assert parse_board_ref("lever:eu:acme=Acme EU")[1] == "eu:acme"
+
+
+def test_greenhouse_mode_only_location_uses_offices():
+    payload = {"jobs": [{**GH["jobs"][0], "id": 9, "location": {"name": "Hybrid"},
+                         "offices": [{"name": "Austin", "location": "Austin, TX, United States"},
+                                     {"name": "London", "location": "London, United Kingdom"}]}]}
+    [job] = GreenhouseSource().parse("cloudflare", payload)
+    assert job.location == "Hybrid: Austin, TX, United States / London, United Kingdom"
+    assert job.workplace_type == "hybrid" and not job.remote
+    from jobpilot.enrich import enrich
+    assert enrich(job).location.countries == ["US", "GB"]
+    [dist] = GreenhouseSource().parse("cloudflare", {"jobs": [{**GH["jobs"][0], "location": {"name": "Distributed"}}]})
+    assert dist.remote

@@ -24,7 +24,7 @@ from jobpilot.enrich.location import LocationInfo, parse_location
 if TYPE_CHECKING:
     from jobpilot.models import JobPosting
 
-ENRICH_VERSION = 2  # bump when extractor output changes; stored rows are re-enriched
+ENRICH_VERSION = 4  # bump when extractor output changes; stored rows are re-enriched
 
 
 class Enrichment(BaseModel):
@@ -41,6 +41,12 @@ def _extra_countries(job: JobPosting) -> list[str]:
     raw = job.raw or {}
     if job.source == "lever" and raw.get("country"):
         return [raw["country"]]
+    if job.source == "smartrecruiters" and (raw.get("location") or {}).get("country"):
+        return [raw["location"]["country"].upper()]
+    if job.source == "recruitee" and raw.get("country_code"):
+        return [raw["country_code"].upper()]
+    if job.source == "workable":
+        return [x["countryCode"].upper() for x in raw.get("locations") or [] if x.get("countryCode")]
     if job.source == "ashby":
         country = ((raw.get("address") or {}).get("postalAddress") or {}).get("addressCountry")
         if country:

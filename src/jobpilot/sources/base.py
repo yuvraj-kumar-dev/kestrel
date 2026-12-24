@@ -17,6 +17,8 @@ class Source(ABC):
     # False when the ATS answers unknown companies like empty ones (200 + no jobs), so an
     # empty result proves nothing during company resolution.
     empty_board_exists: bool = True
+    # True when the board list omits descriptions; hydrate() fetches them per job.
+    needs_hydration: bool = False
 
     @abstractmethod
     def board_url(self, slug: str) -> str: ...
@@ -37,11 +39,18 @@ class Source(ABC):
         if resp.status_code == 404:
             raise BoardNotFound(f"{self.name}:{slug}")
         resp.raise_for_status()
-        payload = resp.json()
+        payload = self.decode(resp)
         # Lever answers unknown slugs with 200 + {"ok": false}
         if isinstance(payload, dict) and payload.get("ok") is False:
             raise BoardNotFound(f"{self.name}:{slug}")
         return self.parse(slug, payload)
+
+    def decode(self, resp):
+        return resp.json()
+
+    def hydrate(self, client: RetryingClient, job: JobPosting) -> JobPosting:
+        """Fill in the description for sources whose list omits it. Default: unchanged."""
+        return job
 
 
 def prettify_slug(slug: str) -> str:

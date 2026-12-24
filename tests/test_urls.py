@@ -22,6 +22,17 @@ CASES = [
     ("https://jobs.ashbyhq.com/openai/8fb1615c-34bf-47c4-a1d1-b7b2f836bbd3/application", "ashby", "openai",
      "8fb1615c-34bf-47c4-a1d1-b7b2f836bbd3"),
     ("https://jobs.ashbyhq.com/Notion%20Labs", "ashby", "Notion%20Labs", None),
+    ("https://jobs.smartrecruiters.com/BoschGroup/744000168895640--vm", "smartrecruiters", "BoschGroup",
+     "744000168895640"),
+    ("https://careers.smartrecruiters.com/BoschGroup", "smartrecruiters", "BoschGroup", None),
+    ("https://channable.recruitee.com/o/senior-engineering-manager-google", "recruitee", "channable",
+     "senior-engineering-manager-google"),
+    ("https://channable.recruitee.com/", "recruitee", "channable", None),
+    ("https://apply.workable.com/huggingface/", "workable", "huggingface", None),
+    ("https://apply.workable.com/huggingface/j/81B46579FE/", "workable", "huggingface", "81B46579FE"),
+    ("https://huggingface.workable.com/j/81B46579FE", "workable", "huggingface", "81B46579FE"),
+    ("https://personio.jobs.personio.de/job/2919702?display=en", "personio", "personio", "2919702"),
+    ("https://acme.jobs.personio.com/", "personio", "acme", None),
 ]
 
 

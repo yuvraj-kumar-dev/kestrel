@@ -31,6 +31,18 @@ _PATTERNS: list[tuple[str, str, str]] = [
     ("lever", r"api\.lever\.co", r"^/v0/postings/(?P<slug>[\w.-]+)(/(?P<job>[0-9a-f-]{36}))?/?$"),
     ("ashby", r"jobs\.ashbyhq\.com", r"^/(?P<slug>[^/]+)(/(?P<job>[0-9a-f-]{36}))?(/application)?/?$"),
     ("ashby", r"api\.ashbyhq\.com", r"^/posting-api/job-board/(?P<slug>[^/]+)/?$"),
+    ("smartrecruiters", r"(jobs|careers)\.smartrecruiters\.com", r"^/(?P<slug>[\w-]+)(/(?P<job>\d+)[^/]*)?/?$"),
+    ("smartrecruiters", r"api\.smartrecruiters\.com",
+     r"^/v1/companies/(?P<slug>[\w-]+)/postings(/(?P<job>\d+))?/?$"),
+    ("workable", r"apply\.workable\.com", r"^/(?!j/|api/)(?P<slug>[\w-]+)(/j/(?P<job>[0-9A-F]{6,}))?(/apply)?/?$"),
+    ("workable", r"apply\.workable\.com", r"^/api/v\d/(widget/)?accounts/(?P<slug>[\w-]+)/?.*$"),
+]
+
+# Patterns whose slug is the host's first label: {slug}.recruitee.com, {slug}.jobs.personio.de
+_SUBDOMAIN_PATTERNS: list[tuple[str, str, str | None]] = [
+    ("recruitee", r"(?P<slug>[\w-]+)\.recruitee\.com", r"^/o/(?P<job>[\w-]+)"),
+    ("personio", r"(?P<slug>[\w-]+)\.jobs\.personio\.(de|com)", r"^/job/(?P<job>\d+)"),
+    ("workable", r"(?P<slug>(?!apply\b|www\b)[\w-]+)\.workable\.com", r"^/j/(?P<job>[0-9A-F]{6,})"),
 ]
 
 
@@ -48,6 +60,11 @@ def parse_ats_url(url: str) -> AtsRef | None:
         slug = (query.get("for") or [None])[0]
         job = (query.get("token") or [None])[0]
         return AtsRef("greenhouse", slug, job) if slug else None
+
+    for source, host_re, job_re in _SUBDOMAIN_PATTERNS:
+        if m := re.fullmatch(host_re, host):
+            jm = re.match(job_re, path, re.I) if job_re else None
+            return AtsRef(source, m.group("slug"), jm.group("job") if jm else None)
 
     for source, host_re, path_re in _PATTERNS:
         if not re.fullmatch(host_re, host):

@@ -21,7 +21,8 @@ COUNTRIES: dict[str, str] = {
     "south africa": "ZA", "nigeria": "NG", "kenya": "KE", "morocco": "MA",
     "india": "IN", "singapore": "SG", "japan": "JP", "south korea": "KR", "korea": "KR", "china": "CN",
     "hong kong": "HK", "taiwan": "TW", "australia": "AU", "new zealand": "NZ", "indonesia": "ID",
-    "malaysia": "MY", "philippines": "PH", "thailand": "TH", "vietnam": "VN", "pakistan": "PK",
+    "malaysia": "MY", "kuwait": "KW", "bahrain": "BH", "oman": "OM", "jordan": "JO",
+    "philippines": "PH", "thailand": "TH", "vietnam": "VN", "pakistan": "PK",
 }
 
 # ISO-2 codes accepted on their own (upper case in the posting), e.g. "London, GB".
@@ -60,7 +61,7 @@ CITIES: dict[str, str] = {
     "hong kong": "HK", "shanghai": "CN", "beijing": "CN", "taipei": "TW", "jakarta": "ID",
     "mexico city": "MX", "sao paulo": "BR", "são paulo": "BR", "buenos aires": "AR", "bogota": "CO",
     "santiago": "CL", "south san francisco": "US", "honolulu": "US", "abu dhabi": "AE", "bucharest": "RO",
-    "cluj-napoca": "RO", "lagos": "NG", "nairobi": "KE", "cape town": "ZA", "johannesburg": "ZA",
+    "cluj-napoca": "RO", "kuwait city": "KW", "lagos": "NG", "nairobi": "KE", "cape town": "ZA", "johannesburg": "ZA",
 }
 CITY_ALIASES = {
     "nyc": "new york", "new york city": "new york", "sf": "san francisco", "sf bay area": "san francisco",
@@ -68,6 +69,9 @@ CITY_ALIASES = {
     "washington dc": "washington", "washington d.c": "washington", "d.c": "washington", "dc": "washington",
     "bangalore": "bengaluru", "gurgaon": "gurugram", "são paulo": "sao paulo", "zürich": "zurich",
     "münchen": "munich", "kraków": "krakow", "bogotá": "bogota", "montréal": "montreal",
+    "lisboa": "lisbon", "cdmx": "mexico city", "ciudad de méxico": "mexico city", "tor": "toronto",
+    "new york metropolitan area": "new york", "new york city metropolitan area": "new york",
+    "los angeles metropolitan area": "los angeles",
     # office codes seen in real postings
     "sea": "seattle", "chi": "chicago", "atl": "atlanta", "sfo": "san francisco", "lon": "london",
 }

@@ -5,10 +5,30 @@ Docs: https://developers.greenhouse.io/job-board.html
 
 from __future__ import annotations
 
+import re
+
 from jobpilot.models import ApplyMethod, JobPosting
 from jobpilot.sanitize import sanitize_html
 from jobpilot.sources.base import Source, prettify_slug
 from jobpilot.textutil import looks_remote, parse_datetime
+
+_MODE_ONLY = re.compile(r"^\s*((hybrid|in-?office|on-?site|distributed|remote|flexible)\s*[;,/]?\s*)+$", re.I)
+
+
+def _location(j: dict) -> tuple[str, str]:
+    """(location text, workplace type). Some boards (e.g. Cloudflare) put only the work mode in
+    location.name ("Hybrid", "In-Office", "Distributed"); the cities are in `offices`."""
+    name = ((j.get("location") or {}).get("name") or "").strip()
+    low = name.lower()
+    mode = ("hybrid" if "hybrid" in low else "remote" if ("remote" in low or "distributed" in low)
+            else "onsite" if ("office" in low or "site" in low) else "")
+    if name and not _MODE_ONLY.match(name):
+        return name, "remote" if looks_remote(name) else ""
+    offices = [o.get("location") or o.get("name") or "" for o in j.get("offices") or []]
+    offices = [o for o in offices if o]
+    if not offices:
+        return name, mode
+    return f"{name}: {' / '.join(offices)}" if name else " / ".join(offices), mode
 
 
 class GreenhouseSource(Source):
@@ -28,7 +48,7 @@ class GreenhouseSource(Source):
     def parse(self, slug: str, payload) -> list[JobPosting]:
         jobs = []
         for j in payload.get("jobs", []):
-            location = (j.get("location") or {}).get("name", "") or ""
+            location, workplace = _location(j)
             departments = j.get("departments") or []
             hosted = f"https://job-boards.greenhouse.io/{slug}/jobs/{j['id']}"
             clean = sanitize_html(j.get("content"))
@@ -40,8 +60,8 @@ class GreenhouseSource(Source):
                     company=j.get("company_name") or prettify_slug(slug),
                     title=j.get("title", "").strip(),
                     location=location,
-                    remote=looks_remote(location),
-                    workplace_type="remote" if looks_remote(location) else "",
+                    remote=workplace == "remote",
+                    workplace_type=workplace,
                     department=departments[0]["name"] if departments else "",
                     description=clean.text,
                     injection_flags=clean.flags,

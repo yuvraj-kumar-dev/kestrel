@@ -168,9 +168,25 @@ def _lever_structured(raw: dict) -> Compensation | None:
                   f"{rng.get('currency', '')} {rng['min']}-{rng.get('max')} {interval}", 0.95)
 
 
+def _recruitee_structured(raw: dict) -> Compensation | None:
+    sal = raw.get("salary") or {}
+    try:
+        lo = float(sal.get("min")) if sal.get("min") not in (None, "") else None
+        hi = float(sal.get("max")) if sal.get("max") not in (None, "") else lo
+    except (TypeError, ValueError):
+        return None
+    if lo is None and hi is None:
+        return None
+    lo = lo if lo is not None else hi
+    period = sal.get("period") if sal.get("period") in ANNUAL_FACTOR else "year"
+    return _build(lo, hi, (sal.get("currency") or "").upper() or None, period, "structured",
+                  f"{sal.get('currency', '')} {sal.get('min')}-{sal.get('max')} {sal.get('period', '')}", 0.95)
+
+
 def extract_comp(source: str, raw: dict, comp_field: str, description: str,
                  country_hint: str | None = None) -> Compensation | None:
-    structured = {"ashby": _ashby_structured, "lever": _lever_structured}.get(source)
+    structured = {"ashby": _ashby_structured, "lever": _lever_structured,
+                  "recruitee": _recruitee_structured}.get(source)
     if structured and raw and (c := structured(raw)):
         return c
     if comp_field and (c := parse_comp_text(comp_field, "field", country_hint, require_context=False)):

@@ -1,0 +1,90 @@
+"""SmartRecruiters public Posting API (no auth for reads).
+
+Endpoints verified 2026-12-24:
+  list:   GET https://api.smartrecruiters.com/v1/companies/{id}/postings?limit=100&offset=N
+  detail: GET https://api.smartrecruiters.com/v1/companies/{id}/postings/{postingId}
+Company ids are case-insensitive. Unknown companies answer 200 with totalFound=0, so an empty
+board cannot be told apart from a missing one. The list has no description: discovery
+hydrates only shortlisted jobs, one detail request each.
+Terms: public career-site API used by companies' own career pages.
+"""
+
+from __future__ import annotations
+
+from jobpilot.models import ApplyMethod, JobPosting
+from jobpilot.sanitize import Sanitized, sanitize_html
+from jobpilot.sources.base import Source, prettify_slug
+from jobpilot.textutil import parse_datetime
+
+API = "https://api.smartrecruiters.com/v1/companies"
+PAGE = 100
+
+
+class SmartRecruitersSource(Source):
+    name = "smartrecruiters"
+    empty_board_exists = False
+    needs_hydration = True
+    max_jobs = 2000  # big employers list thousands; cap the crawl
+
+    def board_url(self, slug: str) -> str:
+        return f"{API}/{slug}/postings?limit={PAGE}&offset=0"
+
+    def fetch_board(self, client, slug: str) -> list[JobPosting]:
+        items, offset = [], 0
+        while offset < self.max_jobs:
+            resp = client.get(f"{API}/{slug}/postings?limit={PAGE}&offset={offset}")
+            resp.raise_for_status()
+            data = resp.json()
+            batch = data.get("content") or []
+            items += batch
+            offset += PAGE
+            if not batch or offset >= data.get("totalFound", 0):
+                break
+        return self.parse(slug, {"content": items})
+
+    def count_jobs(self, client, slug: str) -> int:
+        resp = client.get(f"{API}/{slug}/postings?limit=1")
+        resp.raise_for_status()
+        return int(resp.json().get("totalFound") or 0)
+
+    def parse(self, slug: str, payload) -> list[JobPosting]:
+        return [self._posting(slug, j) for j in payload.get("content") or []]
+
+    def _posting(self, slug: str, j: dict, description: Sanitized | None = None) -> JobPosting:
+        loc = j.get("location") or {}
+        remote, hybrid = bool(loc.get("remote")), bool(loc.get("hybrid"))
+        url = j.get("postingUrl") or f"https://jobs.smartrecruiters.com/{slug}/{j['id']}"
+        return JobPosting(
+            source=self.name,
+            company_slug=slug,
+            external_id=str(j["id"]),
+            company=(j.get("company") or {}).get("name") or prettify_slug(slug),
+            title=(j.get("name") or "").strip(),
+            location=loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x),
+            remote=remote,
+            workplace_type="remote" if remote else ("hybrid" if hybrid else ""),
+            department=(j.get("department") or {}).get("label", ""),
+            employment_type=(j.get("typeOfEmployment") or {}).get("label", ""),
+            description=description.text if description else "",
+            injection_flags=description.flags if description else [],
+            url=url,
+            apply_url=j.get("applyUrl") or url,
+            apply_method=ApplyMethod.SMARTRECRUITERS_FORM,
+            posted_at=parse_datetime(j.get("releasedDate")),
+            posted_at_source="releasedDate",
+            raw=j,
+        )
+
+    def hydrate(self, client, job: JobPosting) -> JobPosting:
+        resp = client.get(f"{API}/{job.company_slug}/postings/{job.external_id}")
+        resp.raise_for_status()
+        return self.parse_detail(job.company_slug, resp.json())
+
+    def parse_detail(self, slug: str, detail: dict) -> JobPosting:
+        sections = (detail.get("jobAd") or {}).get("sections") or {}
+        parts = []
+        for key in ("companyDescription", "jobDescription", "qualifications", "additionalInformation"):
+            sec = sections.get(key) or {}
+            if sec.get("text"):
+                parts.append(f"<h3>{sec.get('title') or ''}</h3>{sec['text']}")
+        return self._posting(slug, detail, sanitize_html("".join(parts)))

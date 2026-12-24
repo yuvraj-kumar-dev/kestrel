@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field
 from jobpilot.enrich.geo import US_STATES, resolve_place
 
 _NOISE = {"n/a", "na", "location", "locations", "multiple locations", "various", "hq", "headquarters", "tbd"}
-_SEGMENT_SPLIT = re.compile(r"\s*(?:/|;|\||\(|\)|\bor\b|\band\b|&|•|\n)\s*", re.I)
-_REMOTE = re.compile(r"\b(fully\s+)?remote(\s+first)?\b", re.I)
+_SEGMENT_SPLIT = re.compile(r"\s*(?:/|;|:|\||\(|\)|\bor\b|\band\b|&|•|\n)\s*", re.I)
+_REMOTE = re.compile(r"\b(fully\s+)?(remote|distributed)(\s+first)?\b", re.I)
 
 
 class LocationInfo(BaseModel):

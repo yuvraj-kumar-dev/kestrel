@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import httpx
+
 from jobpilot.config import Workspace
 from jobpilot.filters import apply_filters
+from jobpilot.http import RetryingClient
 from jobpilot.models import Stage
-from jobpilot.sources import board_name, fetch_watchlist, parse_board_ref
+from jobpilot.sources import SOURCES, board_name, fetch_watchlist, parse_board_ref
 from jobpilot.store import Store, row_to_posting
 
 
@@ -48,6 +51,33 @@ def discover(ws: Workspace, store: Store, boards: list[str] | None = None) -> Di
         seen = {j.id for j in report.jobs if j.source == source.name and j.company_slug == slug}
         result.closed += store.close_missing(source.name, slug, seen)
     return result
+
+
+def hydrate_shortlisted(ws: Workspace, store: Store, limit: int = 200) -> int:
+    """Fetch descriptions for shortlisted jobs from sources whose lists omit them, then
+    re-filter those jobs (sponsorship, clearance, pay live in the description)."""
+    todo = [r for r in store.query(stages=[Stage.SHORTLISTED.value], limit=None)
+            if SOURCES.get(r["source"]) and SOURCES[r["source"]].needs_hydration and not r["description"]]
+    if not todo:
+        return 0
+    client = RetryingClient()
+    done = []
+    try:
+        for row in todo[:limit]:
+            try:
+                done.append(SOURCES[row["source"]].hydrate(client, row_to_posting(row)))
+            except (httpx.HTTPError, ValueError, KeyError):
+                continue
+    finally:
+        client.close()
+    store.upsert(done)
+    prefs = ws.preferences()
+    updates = []
+    for job in done:
+        res = apply_filters(row_to_posting(store.get(job.id)), prefs)
+        updates.append((job.id, Stage.SHORTLISTED if res.passed else Stage.FILTERED_OUT, res.reasons))
+    store.set_stages(updates)
+    return len(done)
 
 
 def run_filters(ws: Workspace, store: Store, refilter: bool = False) -> dict[str, int]:

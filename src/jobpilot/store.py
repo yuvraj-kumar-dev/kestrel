@@ -115,8 +115,13 @@ class Store:
             for job in jobs:
                 data = _content(job)
                 existing = self.db.execute(
-                    "SELECT stage, jd_hash, description, is_open FROM jobs WHERE id = ?", (job.id,)
+                    "SELECT stage, jd_hash, description, is_open, injection_flags FROM jobs WHERE id = ?", (job.id,)
                 ).fetchone()
+                if existing and not job.description and existing["description"]:
+                    # A list refresh without descriptions (SmartRecruiters) must not wipe a hydrated one.
+                    job = job.model_copy(update={"description": existing["description"], "enrichment": None,
+                                                 "injection_flags": json.loads(existing["injection_flags"])})
+                    data = _content(job)
                 if existing:
                     self._update(job, data, existing, now)
                     counts["updated"] += 1
@@ -125,7 +130,7 @@ class Store:
         return counts
 
     def _update(self, job: JobPosting, data: dict, existing: sqlite3.Row, now: str):
-        if existing["jd_hash"] and existing["jd_hash"] != data["jd_hash"]:
+        if existing["description"] and existing["jd_hash"] != data["jd_hash"]:  # not for first hydration
             self.db.execute(
                 "INSERT INTO job_versions (job_id, replaced_at, jd_hash, description) VALUES (?, ?, ?, ?)",
                 (job.id, now, existing["jd_hash"], existing["description"]),

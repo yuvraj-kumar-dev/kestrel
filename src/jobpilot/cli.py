@@ -230,6 +230,11 @@ def discover(
     if not no_filter:
         counts = pipeline.run_filters(ws, store)
         console.print(f"filters: {counts['shortlisted']} shortlisted, {counts['filtered_out']} filtered out")
+        with console.status("Fetching descriptions for shortlisted jobs..."):
+            hydrated = pipeline.hydrate_shortlisted(ws, store)
+        if hydrated:
+            left = store.stage_counts().get("shortlisted", {}).get("open", 0)
+            console.print(f"fetched {hydrated} description(s); {left} still shortlisted after re-filtering")
     store.close()
 
 

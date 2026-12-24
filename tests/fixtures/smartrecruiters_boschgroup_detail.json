@@ -1,0 +1,167 @@
+{
+ "id": "744000168895640",
+ "name": "项目采购工程师_VM",
+ "uuid": "74c6af4f-f285-41e6-a0da-30b71d637f7b",
+ "jobId": "b363d2fa-7dee-46b5-a517-4caf09ddaf75",
+ "jobAdId": "9d1eba59-81c2-4cfe-924e-cf5df3a39043",
+ "defaultJobAd": true,
+ "refNumber": "REF304047H",
+ "company": {
+  "name": "Bosch Group",
+  "identifier": "BoschGroup"
+ },
+ "location": {
+  "city": "Suzhou",
+  "region": "Jiangsu",
+  "country": "cn",
+  "postalCode": "215000",
+  "remote": false,
+  "hybrid": false,
+  "latitude": "31.299",
+  "longitude": "120.5853",
+  "fullLocation": "Suzhou, Jiangsu, China"
+ },
+ "customField": [
+  {
+   "fieldId": "5abe2a4ab60a5e486a2d9b1d",
+   "fieldLabel": "Contract type",
+   "valueId": "98487475-2a49-44f5-a615-408b525b3821",
+   "valueLabel": "Limited"
+  },
+  {
+   "fieldId": "5abe28e96d8bc56863dd9746",
+   "fieldLabel": "Tariff Area",
+   "valueId": "33fa4f4b-08d7-4ea6-b5fe-d0ce453f899d",
+   "valueLabel": "China Local Grades"
+  },
+  {
+   "fieldId": "586a997ee4b05fd937b86098",
+   "fieldLabel": "Legal Entity(acronym)",
+   "valueId": "RBAC",
+   "valueLabel": "RBAC"
+  },
+  {
+   "fieldId": "586a99b5e4b0daa006ae1079",
+   "fieldLabel": "Working Location",
+   "valueId": "Suzhou",
+   "valueLabel": "Suzhou"
+  },
+  {
+   "fieldId": "5abe295a6d8bc56863dd9747",
+   "fieldLabel": "Global Salary Level",
+   "valueId": "427b1359-5057-4375-a2ae-6c649782296d",
+   "valueLabel": "Experienced/ Middle Tariff"
+  },
+  {
+   "fieldId": "69ca83a2489188782a1e9f87",
+   "fieldLabel": "Direct Or Indirect",
+   "valueId": "1aefbf4c-c10a-422e-a975-a504a7117792",
+   "valueLabel": "Indirect"
+  },
+  {
+   "fieldId": "5abe29f9b60a5e486a2d9b1c",
+   "fieldLabel": "Working hours",
+   "valueId": "60756b3e-dbab-4353-ac3a-0064d2bb27d8",
+   "valueLabel": "Full-time"
+  },
+  {
+   "fieldId": "586a9995e4b0daa006ae1078",
+   "fieldLabel": "Legal Entity",
+   "valueId": "Bosch Automotive Products (Suzhou) Co., Ltd.",
+   "valueLabel": "Bosch Automotive Products (Suzhou) Co., Ltd."
+  },
+  {
+   "fieldId": "691cf1c93001c782b9560ab7",
+   "fieldLabel": "Division full name",
+   "valueId": "15bcc29d-90ec-4da5-9bc5-72863bc810d9",
+   "valueLabel": "Vehicle Motion"
+  },
+  {
+   "fieldId": "5abe27936d8bc56863dd9745",
+   "fieldLabel": "Position type",
+   "valueId": "c7b4da31-6f38-405a-b2e8-08a76e3c3f2c",
+   "valueLabel": "Professional"
+  },
+  {
+   "fieldId": "COUNTRY",
+   "fieldLabel": "Country/Region",
+   "valueId": "cn",
+   "valueLabel": "China"
+  },
+  {
+   "fieldId": "586a971ee4b0daa006ae1077",
+   "fieldLabel": "Brands",
+   "valueId": "default",
+   "valueLabel": "Bosch Group"
+  },
+  {
+   "fieldId": "586a996ce4b05fd937b86097",
+   "fieldLabel": "Working Country",
+   "valueId": "CN",
+   "valueLabel": "China"
+  },
+  {
+   "fieldId": "586a9b22e4b05fd937b8609a",
+   "fieldLabel": "Local Grade",
+   "valueId": "CN_8",
+   "valueLabel": "CN_8"
+  },
+  {
+   "fieldId": "586a99a5e4b05fd937b86099",
+   "fieldLabel": "Division",
+   "valueId": "CC",
+   "valueLabel": "VM"
+  }
+ ],
+ "releasedDate": "2026-12-24T13:40:10.843Z",
+ "creator": {
+  "name": "Yanjiahui GONG (GS/HRS-PAC1-CN)",
+  "avatarUrl": ""
+ },
+ "postingUrl": "https://jobs.smartrecruiters.com/BoschGroup/744000168895640--vm",
+ "applyUrl": "https://jobs.smartrecruiters.com/BoschGroup/744000168895640--vm?oga=true",
+ "referralUrl": "https://jobs.smartrecruiters.com/external-referrals/company/BoschGroup/publication/74c6af4f-f285-41e6-a0da-30b71d637f7b?dcr_ci=BoschGroup",
+ "jobAd": {
+  "sections": {
+   "companyDescription": {
+    "title": "Company Description",
+    "text": "<p>Do you want beneficial technologies being shaped by your ideas? Whether in the areas of mobility solutions, consumer goods, industrial technology or energy and building technology - with us, you will have the chance to improve quality of life all across the globe. Welcome to Bosch.</p><p>&#xa0;</p>"
+   },
+   "jobDescription": {
+    "title": "Job Description",
+    "text": "<ul><li>在项目团队中，独立协调和执行采购项目。</li><li>组织项目团队和供应商召开项目会议，澄清技术和商务需求，明确项目里程碑，达成项目目标(成本、质量、截止日期、预算和产能)。</li><li>作为同步工程团队的成员，协调与供应商相关的工程活动</li><li>协调外部供应商相关的工程变更流程，并在项目时间要求内，执行博世零部件和子零部件的工厂放行。</li><li>量产零件的降本工作，以及新项目竞标阶段的零件成本估算及报价</li></ul>"
+   },
+   "qualifications": {
+    "title": "Qualifications",
+    "text": "<ul><li>具有汽车行业和项目采购经验，有质量、研发或者制造工程背景优先；</li><li>需要优秀项目管理能力，同步工程开发以及控制供应商成本</li><li>具有技术背景和优秀的英语沟通能力</li><li>有精密机加工和冷锻成型制造技术经验者优先</li><li>性格开朗，专注达成目标，如质量、成本和时间。</li><li>自我驱动、独立解决问题的能力</li><li>英文口语可以作为工作语言</li></ul><p>&#xa0;</p><p><strong>博世集团网上招聘数据处理同意声明&#xa0;</strong></p><p>个人信息及目的：你的如下个人信息将被处理并用于招聘：姓名、电子邮箱、电话号码、所在地区、经验和教育信息、简历等应聘者自主提交的附件信息、证件号、职位、部门、计划入职日期、劳动合同持续时间、工作地点、月薪、年薪、浮动奖金比例、餐贴、车贴。&#xa0;博世将依据相关的数据保护法规，在全球范围内对您的数据进行保密。招聘流程中，您的个人信息只有在必须时才会被提供给博世以外的第三方机构(如代理机构)。博世精心挑选了第三方机构并与之签订了保密合同。博世采取了种种保密措施以保护您的数据，确保其不会遭受操纵、丢失、破坏、未经授权的访问或泄漏。我们的安全措施将随着新技术的应用而不断升级。您的本地浏览器和我们的人才招募系统之间的数据传输通过https加密。&#xa0;特定职位申请：申请博世集团的职位就意味着您将自己的个人信息提供给博世集团旗下相应的法律实体（具体请见博世集团法人清单）。请注意，若有任何文件或资料变更，请在所有申请书里一并变更。人力资源部门的员工可能与您联系，询问您是否同意将您的求职申请转向博世集团内部另一合适职位。如果您申请了特定职位，那么只有在您同意的情况下，博世才会将您的求职申请转向另一职位。&#xa0;您可以随时撤回求职申请，博世将根据相关法律删除您的个人信息。与您的申请相关的所有资料将被保留至24个月。您的权利：若您希望停止向博世提供您的个人信息，可联系我们或通过博世网上招聘数据隐私声明中的BKMS系统提出申请。您可以在SmartRecruiters平台查阅和修改您的简历。您对您的个人信息的处理享有知情权、决定权，您有权限制或者拒绝我们对您的个人信息进行处理。您还可以更正、补充您的个人信息。&#xa0;跨境传输：为了实现前述目的，我们所收集的您的个人信息可能会在多个国家或地区间进行跨境转移，例如德国、新加坡。&#xa0;德国：罗伯特-博世有限公司（德国格宁根市罗伯特博世广场1号（Robert-Bosch-Platz 1, Gerlingen-Schillerhohe, Germany，邮编：70839），用于集团统一招聘管理（博世中国与数据接收方均基于该目的开展数据出境活动；&#xa0;英国：SmartRecruiters（英国伯克郡温莎亚瑟路圣斯蒂芬大厦&#xa0;邮政区码: SL4 1RU），用于招聘、后期交流联系及分享职位/活动信息、潜在人才社区邀请。&#xa0;您可通过上述联系方式依法向境外接收方行使您在个人信息处理活动中的权利。&#xa0;存储您的个人信息：我们将仅在为实现目的必要的范围内以及法律法规要求的时间内保留您的个人信息。&#xa0;雇佣：被雇佣后，您提供的数据将被从当前招聘系统转移至职位所属公司的人力资源管理系统。联系方式：&#xa0;请通过访问博世中国官方主页：博世在中国＞加入博世＞工作机会，在网上招聘数据隐私声明中“9.联系方式” 博世集团法人清单：&#xa0;请通过访问博世中国官方主页：博世在中国＞加入博世＞工作机会，在网上招聘数据隐私声明中获取现阶段使用网上招聘系统的博世集团法人（第五页）</p>"
+   },
+   "additionalInformation": {
+    "title": "Additional Information",
+    "text": ""
+   }
+  }
+ },
+ "active": true,
+ "visibility": "PUBLIC",
+ "industry": {
+  "id": "automotive",
+  "label": "Automotive"
+ },
+ "function": {
+  "id": "business_development",
+  "label": "Business Development"
+ },
+ "experienceLevel": {
+  "id": "associate",
+  "label": "Associate"
+ },
+ "typeOfEmployment": {
+  "id": "permanent",
+  "label": "Full-time"
+ },
+ "language": {
+  "code": "en",
+  "label": "English",
+  "labelNative": "English (US)"
+ }
+}

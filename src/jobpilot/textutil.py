@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 
@@ -12,7 +13,9 @@ def parse_datetime(value) -> datetime | None:
     try:
         if isinstance(value, (int, float)):
             return datetime.fromtimestamp(value / 1000, tz=UTC)
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        text = str(value).strip().replace("Z", "+00:00")
+        text = re.sub(r"\s+UTC$", "+00:00", text)  # Recruitee: "2026-12-24 12:38:44 UTC"
+        dt = datetime.fromisoformat(text)
         return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
     except (ValueError, OSError):
         return None

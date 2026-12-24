@@ -13,8 +13,15 @@ from jobpilot.sources.ashby import AshbySource
 from jobpilot.sources.base import BoardNotFound, Source
 from jobpilot.sources.greenhouse import GreenhouseSource
 from jobpilot.sources.lever import LeverSource
+from jobpilot.sources.personio import PersonioSource
+from jobpilot.sources.recruitee import RecruiteeSource
+from jobpilot.sources.smartrecruiters import SmartRecruitersSource
+from jobpilot.sources.workable import WorkableSource
 
-SOURCES: dict[str, Source] = {s.name: s for s in (GreenhouseSource(), LeverSource(), AshbySource())}
+SOURCES: dict[str, Source] = {s.name: s for s in (
+    GreenhouseSource(), LeverSource(), AshbySource(),
+    SmartRecruitersSource(), RecruiteeSource(), WorkableSource(), PersonioSource(),
+)}
 
 
 def board_name(ref: str) -> str | None:
