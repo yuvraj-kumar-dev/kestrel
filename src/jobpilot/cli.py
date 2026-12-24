@@ -117,11 +117,12 @@ def jobs(
     company: str = typer.Option(None, "--company", "-c"),
     search: str = typer.Option(None, "--search", "-q", help="Text in title or description."),
     limit: int = typer.Option(50, "--limit", "-n"),
+    include_closed: bool = typer.Option(False, "--include-closed", help="Also list jobs no longer posted."),
 ):
     """List jobs."""
     _, store = _open()
     stages = None if "all" in stage else stage
-    rows = store.query(stages=stages, company=company, search=search, limit=limit)
+    rows = store.query(stages=stages, company=company, search=search, limit=limit, open_only=not include_closed)
     table = Table(show_lines=False)
     for col in ("#", "Company", "Title", "Location", "Posted", "Apply via", "Stage"):
         table.add_column(col, overflow="fold")
@@ -146,7 +147,9 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
     console.print(f"Location: {r['location']}{' (remote)' if r['remote'] else ''}   Type: {r['employment_type']}")
     if r["compensation"]:
         console.print(f"Compensation: {r['compensation']}")
-    console.print(f"Posted: {r['posted_at']}   Stage: {r['stage']}")
+    status = "open" if r["is_open"] else f"CLOSED {r['closed_at'][:10]}"
+    console.print(f"Posted: {r['posted_at']}   Stage: {r['stage']}   Listing: {status}"
+                  + (f" (reopened {r['reopened_count']}x)" if r["reopened_count"] else ""))
     reasons = json.loads(r["filter_reasons"])
     if reasons:
         console.print(f"Filter notes: {'; '.join(reasons)}")
@@ -159,8 +162,14 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
 def stats():
     """Counts by stage, and the most common reasons jobs were filtered out."""
     _, store = _open()
+    console.print(f"{'stage':>14}  {'open':>6}  {'closed':>6}")
     for stage_name, n in sorted(store.stage_counts().items()):
-        console.print(f"{stage_name:>14}: {n}")
+        console.print(f"{stage_name:>14}  {n['open']:>6}  {n['closed']:>6}")
+    alerts = store.events(kind="alert")
+    if alerts:
+        console.print(f"\n[yellow]{len(alerts)} alert(s):[/yellow]")
+        for a in alerts[-10:]:
+            console.print(f"  {a['at'][:10]}  {json.loads(a['detail_json']).get('message', '')}")
     reasons = Counter()
     for r in store.query(stages=[Stage.FILTERED_OUT.value], limit=None):
         for reason in json.loads(r["filter_reasons"]):

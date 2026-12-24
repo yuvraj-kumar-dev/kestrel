@@ -90,9 +90,29 @@ def _v2_history(db: sqlite3.Connection):
     db.executemany("UPDATE jobs SET jd_hash = ? WHERE id = ?", [(jd_hash(r[1]), r[0]) for r in rows])
 
 
+def _v3_liveness(db: sqlite3.Connection):
+    """Liveness is separate from stage (1.5-03). Old CLOSED rows get their prior stage back."""
+    _script(db, """
+    ALTER TABLE jobs ADD COLUMN is_open INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE jobs ADD COLUMN closed_at TEXT;
+    ALTER TABLE jobs ADD COLUMN reopened_count INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX jobs_open ON jobs(is_open)
+    """)
+    for (job_id, last_seen) in db.execute("SELECT id, last_seen FROM jobs WHERE stage = 'closed'").fetchall():
+        prior = db.execute(
+            "SELECT from_stage FROM events WHERE job_id = ? AND to_stage = 'closed' ORDER BY id DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
+        db.execute(
+            "UPDATE jobs SET is_open = 0, closed_at = ?, stage = ? WHERE id = ?",
+            (last_seen, (prior[0] if prior and prior[0] else "discovered"), job_id),
+        )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
+    _v3_liveness,
 ]
 
 LATEST = len(MIGRATIONS)

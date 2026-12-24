@@ -82,7 +82,7 @@ class Store:
             for job in jobs:
                 data = _content(job)
                 existing = self.db.execute(
-                    "SELECT stage, jd_hash, description FROM jobs WHERE id = ?", (job.id,)
+                    "SELECT stage, jd_hash, description, is_open FROM jobs WHERE id = ?", (job.id,)
                 ).fetchone()
                 if existing:
                     self._update(job, data, existing, now)
@@ -98,14 +98,16 @@ class Store:
                 (job.id, now, existing["jd_hash"], existing["description"]),
             )
             self._event(job.id, "jd_changed", old_hash=existing["jd_hash"], new_hash=data["jd_hash"])
-        stage = existing["stage"]
-        if stage == Stage.CLOSED:
-            stage = Stage.DISCOVERED.value
-            self._event(job.id, "stage", Stage.CLOSED.value, stage, reason="reappeared")
+        if not existing["is_open"]:
+            self.db.execute(
+                "UPDATE jobs SET is_open = 1, closed_at = NULL, reopened_count = reopened_count + 1 WHERE id = ?",
+                (job.id,),
+            )
+            self._event(job.id, "reopened", stage=existing["stage"])
         sets = ", ".join(f"{c} = :{c}" for c in _CONTENT_COLS)
         self.db.execute(
-            f"UPDATE jobs SET {sets}, last_seen = :now, stage = :stage WHERE id = :id",
-            {**data, "now": now, "stage": stage, "id": job.id},
+            f"UPDATE jobs SET {sets}, last_seen = :now WHERE id = :id",
+            {**data, "now": now, "id": job.id},
         )
 
     def _insert(self, job: JobPosting, data: dict, now: str) -> bool:
@@ -137,17 +139,25 @@ class Store:
         self._event(job.id, "discovered", None, stage, duplicate_of=dup["id"] if dup else None)
         return bool(dup)
 
+    # A closing job in one of these stages has work riding on it: raise an alert.
+    ALERT_ON_CLOSE = (Stage.DRAFTED.value, Stage.APPROVED.value)
+
     def close_missing(self, source: str, company_slug: str, seen_ids: set[str]) -> int:
-        """Mark jobs from a board that was fetched successfully but no longer lists them."""
+        """Mark open jobs from a board that was fetched successfully but no longer lists them.
+        The stage is left alone, so scores and drafts survive if the job comes back."""
         rows = self.db.execute(
-            "SELECT id, stage FROM jobs WHERE source = ? AND company_slug = ? AND stage NOT IN (?, ?)",
-            (source, company_slug, Stage.CLOSED.value, Stage.SUBMITTED.value),
+            "SELECT id, stage, title, company FROM jobs WHERE source = ? AND company_slug = ? AND is_open = 1",
+            (source, company_slug),
         ).fetchall()
         gone = [r for r in rows if r["id"] not in seen_ids]
+        now = _now()
         with self.db:
             for r in gone:
-                self.db.execute("UPDATE jobs SET stage = ? WHERE id = ?", (Stage.CLOSED.value, r["id"]))
-                self._event(r["id"], "stage", r["stage"], Stage.CLOSED.value, reason="no longer listed")
+                self.db.execute("UPDATE jobs SET is_open = 0, closed_at = ? WHERE id = ?", (now, r["id"]))
+                self._event(r["id"], "closed", stage=r["stage"])
+                if r["stage"] in self.ALERT_ON_CLOSE:
+                    self._event(r["id"], "alert", stage=r["stage"],
+                                message=f"{r['title']} at {r['company']} closed while {r['stage']}")
         return len(gone)
 
     def set_stage(self, job_id: str, stage: Stage, reasons: list[str] | None = None):
@@ -174,8 +184,10 @@ class Store:
         return self.db.execute("SELECT * FROM job_versions WHERE job_id = ? ORDER BY id", (job_id,)).fetchall()
 
     def query(self, stages: list[str] | None = None, company: str | None = None,
-              search: str | None = None, limit: int | None = 50) -> list[sqlite3.Row]:
+              search: str | None = None, limit: int | None = 50, open_only: bool = True) -> list[sqlite3.Row]:
         sql, args = "SELECT * FROM jobs WHERE 1=1", []
+        if open_only:
+            sql += " AND is_open = 1"
         if stages:
             sql += f" AND stage IN ({', '.join('?' * len(stages))})"
             args += stages
@@ -191,9 +203,13 @@ class Store:
             args.append(limit)
         return self.db.execute(sql, args).fetchall()
 
-    def stage_counts(self) -> dict[str, int]:
-        rows = self.db.execute("SELECT stage, COUNT(*) AS n FROM jobs GROUP BY stage").fetchall()
-        return {r["stage"]: r["n"] for r in rows}
+    def stage_counts(self) -> dict[str, dict[str, int]]:
+        """{stage: {"open": n, "closed": n}}"""
+        rows = self.db.execute("SELECT stage, is_open, COUNT(*) AS n FROM jobs GROUP BY stage, is_open").fetchall()
+        out: dict[str, dict[str, int]] = {}
+        for r in rows:
+            out.setdefault(r["stage"], {"open": 0, "closed": 0})["open" if r["is_open"] else "closed"] = r["n"]
+        return out
 
 
 def row_to_posting(row: sqlite3.Row) -> JobPosting:

@@ -34,6 +34,24 @@ def test_stage1_db_migrates_in_place(tmp_path):
     assert again.migrated_from == migrations.LATEST
 
 
+def test_v3_restores_stage_of_closed_rows(tmp_path):
+    path = tmp_path / "v2.db"
+    db = sqlite3.connect(path)
+    for m in migrations.MIGRATIONS[:2]:
+        m(db)
+    db.execute("PRAGMA user_version = 2")
+    db.execute(
+        "INSERT INTO jobs (id, source, company_slug, external_id, company, title, fingerprint, stage,"
+        " first_seen, last_seen) VALUES ('j1', 'lever', 'a', '1', 'A', 'T', 'fp', 'closed', 'x', '2026-12-20')"
+    )
+    db.execute("INSERT INTO events (job_id, at, kind, from_stage, to_stage)"
+               " VALUES ('j1', 'x', 'stage', 'scored', 'closed')")
+    db.commit()
+    db.close()
+    row = Store(path).get("j1")
+    assert (row["stage"], row["is_open"], row["closed_at"]) == ("scored", 0, "2026-12-20")
+
+
 def test_newer_db_is_refused(tmp_path):
     path = tmp_path / "future.db"
     db = sqlite3.connect(path)

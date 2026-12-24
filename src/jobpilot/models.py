@@ -18,7 +18,7 @@ class Stage(StrEnum):
     DRAFTED = "drafted"
     APPROVED = "approved"
     SUBMITTED = "submitted"
-    CLOSED = "closed"  # job no longer listed
+    # Whether a job is still listed is tracked separately (jobs.is_open), not as a stage.
 
 
 class ApplyMethod(StrEnum):

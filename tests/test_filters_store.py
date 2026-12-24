@@ -52,9 +52,33 @@ def test_store_upsert_dedupe_and_close(tmp_path):
     dup = store.get("lever:acme:zz")
     assert dup["stage"] == Stage.FILTERED_OUT and dup["duplicate_of"] == a.id
 
-    # board answered but no longer lists the job -> closed; reappearing reopens it
-    assert store.close_missing("greenhouse", "acme", seen_ids=set()) == 1
-    assert store.get(a.id)["stage"] == Stage.CLOSED
-    store.upsert([a])
-    assert store.get(a.id)["stage"] == Stage.DISCOVERED
     assert store.get("1")["id"] == a.id  # lookup by row number
+
+
+def test_close_keeps_stage_and_reopen_restores(tmp_path):
+    store = Store(tmp_path / "t.db")
+    a = job()
+    store.upsert([a])
+    store.set_stage(a.id, Stage.SCORED)
+
+    assert store.close_missing("greenhouse", "acme", seen_ids=set()) == 1
+    row = store.get(a.id)
+    assert row["is_open"] == 0 and row["closed_at"] and row["stage"] == Stage.SCORED
+    assert store.query(stages=None) == []  # closed jobs hidden by default
+    assert len(store.query(stages=None, open_only=False)) == 1
+    assert store.close_missing("greenhouse", "acme", seen_ids=set()) == 0  # already closed
+
+    store.upsert([a])
+    row = store.get(a.id)
+    assert row["is_open"] == 1 and row["reopened_count"] == 1 and row["stage"] == Stage.SCORED
+    assert not store.events(kind="alert")
+
+
+def test_closing_an_approved_job_raises_alert(tmp_path):
+    store = Store(tmp_path / "t.db")
+    a = job()
+    store.upsert([a])
+    store.set_stage(a.id, Stage.APPROVED)
+    store.close_missing("greenhouse", "acme", seen_ids=set())
+    [alert] = store.events(kind="alert")
+    assert alert["job_id"] == a.id and "approved" in alert["detail_json"]
