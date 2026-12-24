@@ -373,6 +373,29 @@ class Store:
             return self.db.execute("SELECT * FROM jobs WHERE num = ?", (int(ref),)).fetchone()
         return self.db.execute("SELECT * FROM jobs WHERE id = ?", (ref,)).fetchone()
 
+    def find_posting(self, ref, url: str) -> str | None:
+        """jobs.id for an ATS reference or URL, if stored. See urls.resolve_url."""
+        if ref is not None and ref.job_id:
+            sql, args = "SELECT id FROM jobs WHERE source = ?", [ref.source]
+            if ref.slug:
+                sql += " AND lower(company_slug) = lower(?)"
+                args.append(ref.slug)
+            order = " ORDER BY is_open DESC LIMIT 1"
+            row = self.db.execute(sql + " AND external_id = ?" + order, [*args, ref.job_id]).fetchone()
+            if row is None:  # the id is a URL segment, e.g. a Recruitee offer slug
+                likes = [f"%/{ref.job_id}", f"%/{ref.job_id}/%", f"%/{ref.job_id}?%"]
+                cond = " OR ".join(["url LIKE ? OR apply_url LIKE ?"] * len(likes))
+                row = self.db.execute(sql + f" AND ({cond})" + order,
+                                      [*args, *[x for lk in likes for x in (lk, lk)]]).fetchone()
+            if row:
+                return row["id"]
+        base = url.split("?")[0].rstrip("/")
+        row = self.db.execute(
+            "SELECT id FROM jobs WHERE rtrim(url, '/') = ? OR rtrim(apply_url, '/') = ? ORDER BY is_open DESC LIMIT 1",
+            (base, base),
+        ).fetchone()
+        return row["id"] if row else None
+
     def versions(self, job_id: str) -> list[sqlite3.Row]:
         return self.db.execute("SELECT * FROM job_versions WHERE job_id = ? ORDER BY id", (job_id,)).fetchall()
 

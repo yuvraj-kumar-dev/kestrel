@@ -19,7 +19,7 @@ from jobpilot.profile import validate_profile
 from jobpilot.resolver import find_companies
 from jobpilot.sources import SOURCES, parse_board_ref
 from jobpilot.store import Store, load_enrichment
-from jobpilot.urls import parse_ats_url
+from jobpilot.urls import parse_ats_url, resolve_url
 
 app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every submission.",
                   no_args_is_help=True)
@@ -322,6 +322,25 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
                       + (f", {e.seniority.years_min}+ yrs" if e.seniority.years_min else ""))
     console.print(f"Posting: {r['url']}\nApply:   {r['apply_url']} ({r['apply_method']})\n")
     console.print(r["description"])
+    store.close()
+
+
+@app.command()
+def resolve(urls: list[str] = typer.Argument(..., help="Job or apply links from anywhere")):
+    """Map job links to their canonical ATS posting and how they can be applied to."""
+    _, store = _open()
+    for url in urls:
+        r = resolve_url(url, store.find_posting)
+        console.print(f"[bold]{url}[/bold]")
+        if r.ats:
+            console.print(f"  ATS: {r.ats.source}" + (f", board {r.ats.board}" if r.ats.slug else "")
+                          + (f", job {r.ats.job_id}" if r.ats.job_id else ""))
+        console.print(f"  apply via: {r.apply_method}")
+        if r.job_key:
+            row = store.get(r.job_key)
+            console.print(f"  in database: #{row['num']} {row['title']} at {row['company']} ({row['stage']})")
+        if r.note:
+            console.print(f"  note: {r.note}")
     store.close()
 
 

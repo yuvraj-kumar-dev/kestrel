@@ -3,7 +3,7 @@
 A local-first job search pipeline: discover → filter → score → tailor → **you approve** → apply.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it.
 
-**Status: Stage 1.5 (hardening), P0 complete.** Discovery from Greenhouse, Lever and Ashby; deterministic parsing of location, remote scope, pay, visa sponsorship, clearance and seniority; hard filters; dedupe across sources; a sanitizer that strips hidden text and flags prompt-injection lines; a migrating SQLite database with history. Scoring, tailoring, review and applying come next (see [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md)).
+**Status: Stage 1.5 (hardening), P0 and 1.5-11 to 1.5-13 complete.** Discovery from Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable and Personio; a company-name resolver; any job link resolved to its canonical posting; deterministic parsing of location, remote scope, pay, visa sponsorship, clearance and seniority; hard filters; dedupe across sources; a sanitizer that strips hidden text and flags prompt-injection lines; a migrating SQLite database with history. Scoring, tailoring, review and applying come next (see [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md)).
 
 ## Quick start
 
@@ -11,6 +11,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it
 uv sync
 uv run jobpilot init                 # creates jobpilot.yaml and data/profile/master.yaml
 # edit data/profile/master.yaml -> preferences (titles, locations, ...)
+uv run jobpilot watch find Stripe Linear "Hugging Face"   # find each company's ATS board
 uv run jobpilot watch add greenhouse:airbnb lever:palantir ashby:ramp
 uv run jobpilot discover             # fetch boards, store, apply filters
 uv run jobpilot jobs                 # shortlisted jobs
@@ -18,7 +19,11 @@ uv run jobpilot show 42              # full posting
 uv run jobpilot stats                # counts and top filter reasons
 ```
 
-### Finding a company's board slug
+### Finding a company's board
+
+The easy way: `watch find <company...>` probes every supported ATS and adds the board with the most jobs (`--yes` skips the prompt). `watch from-url <careers link>` adds the board behind a link; `watch import companies.txt` does a whole list (one company or URL per line).
+
+By hand:
 
 | Careers URL looks like | Watchlist entry |
 |---|---|
@@ -26,6 +31,10 @@ uv run jobpilot stats                # counts and top filter reasons
 | `jobs.lever.co/palantir` | `lever:palantir` |
 | `jobs.eu.lever.co/acme` | `lever:eu:acme` |
 | `jobs.ashbyhq.com/openai` | `ashby:openai` |
+| `jobs.smartrecruiters.com/BoschGroup` | `smartrecruiters:BoschGroup` |
+| `channable.recruitee.com` | `recruitee:channable` |
+| `apply.workable.com/huggingface` | `workable:huggingface` |
+| `acme.jobs.personio.de` | `personio:acme` |
 
 ## Commands
 
@@ -34,7 +43,9 @@ uv run jobpilot stats                # counts and top filter reasons
 | `init [path]` | Create the config and profile template |
 | `profile validate` | Check master.yaml: schema, unique fact ids, evidence links, dates |
 | `watch list / add / remove` | Manage watched company boards (`ashby:openai=OpenAI` sets a display name) |
-| `discover [-b board]` | Fetch (with retries), sanitize, parse eligibility, dedupe, track closures, filter |
+| `watch find / from-url / import` | Find boards from company names, careers links or a file |
+| `resolve <url...>` | Map any job link (search result, email, aggregator) to its ATS posting, apply method and stored job. Workday and Indeed links are assisted only; LinkedIn, Glassdoor and unknown sites are external (manual) |
+| `discover [-b board]` | Fetch (with retries), sanitize, parse eligibility, dedupe, track closures, filter; fetches full descriptions for shortlisted jobs on boards whose lists omit them (SmartRecruiters) |
 | `filter [--all]` | Re-run filters (`--all` after editing preferences) |
 | `enrich [--force]` | Re-run eligibility parsing on stored jobs |
 | `jobs [-s stage] [-c company] [-q text] [--include-closed]` | List jobs (`-s all` for every stage) |

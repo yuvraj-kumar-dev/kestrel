@@ -46,12 +46,14 @@ _SUBDOMAIN_PATTERNS: list[tuple[str, str, str | None]] = [
 ]
 
 
+def _normalize(url: str) -> str:
+    url = url.strip()
+    return url if re.match(r"^https?://", url, re.I) else "https://" + url
+
+
 def parse_ats_url(url: str) -> AtsRef | None:
     """Return the ATS board (and job id, when the URL names one), or None if unknown."""
-    url = url.strip()
-    if not re.match(r"^https?://", url, re.I):
-        url = "https://" + url
-    parts = urlsplit(url)
+    parts = urlsplit(_normalize(url))
     host, path = (parts.hostname or "").lower(), parts.path
     query = parse_qs(parts.query)
 
@@ -77,3 +79,62 @@ def parse_ats_url(url: str) -> AtsRef | None:
             source, slug = "lever", f"eu:{slug}"
         return AtsRef(source, slug, m.groupdict().get("job"))
     return None
+
+
+# ---- apply-URL resolution (1.5-13) -----------------------------------------------------------
+
+_APPLY_METHOD = {
+    "greenhouse": "greenhouse_form", "lever": "lever_form", "ashby": "ashby_form",
+    "smartrecruiters": "smartrecruiters_form", "recruitee": "recruitee_form",
+    "workable": "workable_form", "personio": "personio_form",
+}
+
+
+@dataclass(frozen=True)
+class ResolvedUrl:
+    url: str
+    apply_method: str  # ApplyMethod value
+    ats: AtsRef | None = None
+    job_key: str | None = None  # jobs.id when the posting is in the database
+    note: str = ""
+
+
+def _assisted_or_external(url: str) -> ResolvedUrl:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if host.endswith("myworkdayjobs.com") or host.endswith("myworkdaysite.com") or ".wd" in host and "workday" in host:
+        return ResolvedUrl(url, "workday_assisted", note="Workday: no public apply API; assisted mode only")
+    if re.search(r"(^|\.)indeed\.[a-z.]+$", host):
+        jk = (parse_qs(parts.query).get("jk") or parse_qs(parts.query).get("vjk") or [None])[0]
+        return ResolvedUrl(url, "indeed_assisted",
+                           note=f"Indeed job {jk}: if it links to a company ATS, resolve that link instead"
+                           if jk else "Indeed: assisted mode only")
+    if re.search(r"(^|\.)(linkedin|glassdoor)\.", host):
+        return ResolvedUrl(url, "external", note="LinkedIn/Glassdoor are not automated (terms of service)")
+    return ResolvedUrl(url, "external", note="unknown site: manual only")
+
+
+def resolve_url(url: str, lookup=None) -> ResolvedUrl:
+    """Map any job URL to a canonical ATS posting and how it can be applied to.
+
+    `lookup(ats_ref_or_none, url)` may return a jobs.id from the database; it handles links that
+    do not carry everything (Workable /j/{code}, company-site ?gh_jid=, Recruitee custom domains).
+    """
+    url = _normalize(url)
+    ref = parse_ats_url(url)
+    if ref is None:
+        query = parse_qs(urlsplit(url).query)
+        if gh_jid := (query.get("gh_jid") or [None])[0]:  # Greenhouse job on the company's own site
+            ref = AtsRef("greenhouse", "", gh_jid)
+        elif m := re.fullmatch(r"/j/([0-9A-F]{6,})/?(apply/?)?", urlsplit(url).path, re.I):
+            if (urlsplit(url).hostname or "").lower() == "apply.workable.com":
+                ref = AtsRef("workable", "", m.group(1))
+    key = lookup(ref, url) if lookup else None
+    if ref is None:
+        if key:
+            source = key.split(":", 1)[0]
+            return ResolvedUrl(url, _APPLY_METHOD.get(source, "external"), None, key, "matched a stored posting")
+        return _assisted_or_external(url)
+    note = "" if ref.slug else "company not in the URL; matched by job id" if key else \
+        "company not in the URL; run discover on the company's board to resolve it"
+    return ResolvedUrl(url, _APPLY_METHOD[ref.source], ref, key, note)
