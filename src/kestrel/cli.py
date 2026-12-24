@@ -5,13 +5,16 @@ from __future__ import annotations
 import csv
 import io
 import json
+import shutil
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.table import Table
 
+from kestrel import export as export_mod
 from kestrel import pipeline
 from kestrel.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
 from kestrel.models import Stage
@@ -382,24 +385,63 @@ def doctor():
     report = validate_profile(ws.load_profile())
     line(report.ok, "profile complete" if report.ok else
          f"profile has {len(report.errors)} error(s); run `kestrel profile validate`", warn=True)
-    line(True, f"database {ws.db_path} (schema v{store.version})")
+    integrity = store.db.execute("PRAGMA quick_check").fetchone()[0]
+    line(integrity == "ok", f"database {ws.db_path} (schema v{store.version})"
+         + ("" if integrity == "ok" else f": integrity check failed: {integrity}"))
+    try:
+        probe = ws.data_dir / ".kestrel-write-test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        free_gb = shutil.disk_usage(ws.data_dir).free / 1e9
+        line(free_gb >= 0.5, f"data folder {ws.data_dir} writable, {free_gb:.1f} GB free",
+             warn=free_gb >= 0.1)
+    except OSError as exc:
+        line(False, f"data folder {ws.data_dir} not writable: {exc}")
 
     health = store.board_health()
-    watched = {parse_board_ref(r)[1] for r in ws.watchlist if r not in bad_refs}
+    watched = {(src.name, slug) for src, slug in (parse_board_ref(r) for r in ws.watchlist if r not in bad_refs)}
     for h in health:
-        if h["slug"] not in watched:
+        if (h["source"], h["slug"]) not in watched:
             continue
         ok = h["status"] == "ok"
         detail = (f"{h['job_count']} jobs, last ok {(h['last_ok'] or 'never')[:16]}" if ok else
                   f"{h['status']}: {h['consecutive_failures']} failure(s) in a row, {h['last_error'] or ''}"
                   if h["status"] != "emptied" else f"emptied: was {h['prev_job_count']} jobs, now 0")
         line(ok, f"board {h['source']}:{h['slug']}: {detail}", warn=h["status"] in ("erroring", "emptied"))
-    never = watched - {h["slug"] for h in health}
+    never = watched - {(h["source"], h["slug"]) for h in health}
     if never:
-        line(False, f"never fetched: {', '.join(sorted(never))} (run `kestrel discover`)", warn=True)
+        names = ", ".join(f"{s}:{slug}" for s, slug in sorted(never))
+        line(False, f"never fetched: {names} (run `kestrel discover`)", warn=True)
     console.print("\nAll checks passed." if not problems else f"\n{problems} problem(s).")
     store.close()
     raise typer.Exit(1 if problems else 0)
+
+
+_TRACKER_STAGES = [s.value for s in Stage if s not in (Stage.DISCOVERED, Stage.FILTERED_OUT)]
+
+
+@app.command()
+def export(
+    fmt: str = typer.Option("csv", "--format", "-f", help="csv (opens in Excel) or md"),
+    stage: list[str] = typer.Option(None, "--stage", "-s",
+                                    help="Stages to include (default: shortlisted and later; 'all' for every job)."),
+    include_closed: bool = typer.Option(False, "--include-closed", help="Also export jobs no longer posted."),
+    out: Path = typer.Option(None, "--out", "-o", help="Output file (default: data/exports/kestrel-<date>.<ext>)."),
+):
+    """Write a tracker of your jobs as CSV or Markdown."""
+    if fmt not in ("csv", "md"):
+        console.print("[red]--format must be csv or md[/red]")
+        raise typer.Exit(2)
+    ws, store = _open()
+    stages = None if stage and "all" in stage else (stage or _TRACKER_STAGES)
+    rows = store.query(stages=stages, limit=None, open_only=not include_closed)
+    text = export_mod.to_csv(rows) if fmt == "csv" else export_mod.to_markdown(rows)
+    store.close()
+    if out is None:
+        out = ws.data_dir / "exports" / f"kestrel-{datetime.now():%Y-%m-%d}.{fmt}"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8", newline="")
+    console.print(f"{len(rows)} job(s) written to {out}")
 
 
 @app.command()

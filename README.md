@@ -53,7 +53,8 @@ By hand:
 | `jobs [-s stage] [-c company] [-q text] [--include-closed]` | List jobs (`-s all` for every stage), with a legitimacy column |
 | `show <#>` | Full job detail, parsed fields, legitimacy reasons and sanitizer flags |
 | `stats` | Stage counts (open/closed), filter reasons, alerts |
-| `doctor` | Config, profile, database and board health checks |
+| `export [-f csv\|md] [-s stage] [-o file]` | Tracker of shortlisted and later jobs; CSV opens in Excel (default `data/exports/kestrel-<date>.csv`) |
+| `doctor` | Config, profile, database integrity, data folder and disk space, board health |
 
 ### Preferences
 
