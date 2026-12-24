@@ -1,0 +1,53 @@
+"""Pipeline operations shared by the CLI and (later) the MCP server."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from jobpilot.config import Workspace
+from jobpilot.filters import apply_filters
+from jobpilot.models import Stage
+from jobpilot.sources import fetch_watchlist, parse_board_ref
+from jobpilot.store import Store, row_to_posting
+
+
+@dataclass
+class DiscoverResult:
+    per_board: dict[str, int] = field(default_factory=dict)
+    errors: dict[str, str] = field(default_factory=dict)
+    new: int = 0
+    updated: int = 0
+    duplicate: int = 0
+    closed: int = 0
+
+
+def discover(ws: Workspace, store: Store, boards: list[str] | None = None) -> DiscoverResult:
+    refs = boards or ws.watchlist
+    report = fetch_watchlist(refs)
+    counts = store.upsert(report.jobs)
+    result = DiscoverResult(per_board=report.per_board, errors=report.errors, **counts)
+
+    # Only close jobs on boards that answered; a failed fetch must not close anything.
+    for ref in report.per_board:
+        source, slug = parse_board_ref(ref)
+        seen = {j.id for j in report.jobs if j.source == source.name and j.company_slug == slug}
+        result.closed += store.close_missing(source.name, slug, seen)
+    return result
+
+
+def run_filters(ws: Workspace, store: Store, refilter: bool = False) -> dict[str, int]:
+    """Move DISCOVERED jobs to SHORTLISTED or FILTERED_OUT. With refilter, also re-check
+    jobs already sorted by an earlier run (useful after editing preferences)."""
+    prefs = ws.preferences()
+    stages = [Stage.DISCOVERED.value]
+    if refilter:
+        stages += [Stage.SHORTLISTED.value, Stage.FILTERED_OUT.value]
+    counts = {"shortlisted": 0, "filtered_out": 0}
+    for row in store.query(stages=stages, limit=None):
+        if row["duplicate_of"]:
+            continue
+        res = apply_filters(row_to_posting(row), prefs)
+        stage = Stage.SHORTLISTED if res.passed else Stage.FILTERED_OUT
+        store.set_stage(row["id"], stage, res.reasons)
+        counts[stage.value] += 1
+    return counts

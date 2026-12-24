@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+dist/
+.env
+
+# personal data: profile, drafts, database
+data/
+jobpilot.yaml

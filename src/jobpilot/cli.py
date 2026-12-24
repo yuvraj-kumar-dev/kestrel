@@ -1,0 +1,178 @@
+"""jobpilot command line."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from jobpilot import pipeline
+from jobpilot.config import NotInitialized, Workspace, init_workspace, load_workspace
+from jobpilot.models import Stage
+from jobpilot.sources import parse_board_ref
+from jobpilot.store import Store
+
+app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every submission.",
+                  no_args_is_help=True)
+watch_app = typer.Typer(help="Manage the company watchlist.", no_args_is_help=True)
+app.add_typer(watch_app, name="watch")
+console = Console()
+
+
+def _open() -> tuple[Workspace, Store]:
+    try:
+        ws = load_workspace()
+    except NotInitialized as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    return ws, Store(ws.db_path)
+
+
+@app.command()
+def init(path: Path = typer.Argument(Path("."), help="Folder to set up.")):
+    """Create jobpilot.yaml and a master profile template."""
+    path.mkdir(parents=True, exist_ok=True)
+    created = init_workspace(path.resolve())
+    for p in created:
+        console.print(f"[green]created[/green] {p}")
+    if not created:
+        console.print("Already set up; nothing changed.")
+    console.print("\nNext: fill in [bold]data/profile/master.yaml[/bold] (at least `preferences`), "
+                  "edit the watchlist in [bold]jobpilot.yaml[/bold], then run [bold]jobpilot discover[/bold].")
+
+
+@watch_app.command("list")
+def watch_list():
+    """Show watched company boards."""
+    ws, _ = _open()
+    for ref in ws.watchlist:
+        console.print(ref)
+
+
+@watch_app.command("add")
+def watch_add(refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe lever:palantir")):
+    """Add boards to the watchlist."""
+    ws, _ = _open()
+    current = ws.watchlist
+    for ref in refs:
+        try:
+            parse_board_ref(ref)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1)
+        if ref not in current:
+            current.append(ref)
+    ws.config.setdefault("sources", {})["watchlist"] = current
+    ws.save_config()
+    console.print(f"Watchlist now has {len(current)} boards.")
+
+
+@watch_app.command("remove")
+def watch_remove(refs: list[str]):
+    """Remove boards from the watchlist."""
+    ws, _ = _open()
+    current = [r for r in ws.watchlist if r not in refs]
+    ws.config.setdefault("sources", {})["watchlist"] = current
+    ws.save_config()
+    console.print(f"Watchlist now has {len(current)} boards.")
+
+
+@app.command()
+def discover(
+    board: list[str] = typer.Option(None, "--board", "-b", help="Fetch only these boards."),
+    no_filter: bool = typer.Option(False, help="Skip the hard filters after fetching."),
+):
+    """Fetch jobs from the watchlist, store them, then apply hard filters."""
+    ws, store = _open()
+    with console.status("Fetching boards..."):
+        res = pipeline.discover(ws, store, board or None)
+    for ref, n in sorted(res.per_board.items()):
+        console.print(f"  [green]ok[/green]   {ref}: {n} jobs")
+    for ref, err in res.errors.items():
+        console.print(f"  [red]fail[/red] {ref}: {err}")
+    console.print(f"\nnew {res.new}, updated {res.updated}, duplicates {res.duplicate}, closed {res.closed}")
+    if not no_filter:
+        counts = pipeline.run_filters(ws, store)
+        console.print(f"filters: {counts['shortlisted']} shortlisted, {counts['filtered_out']} filtered out")
+    store.close()
+
+
+@app.command("filter")
+def filter_cmd(all_: bool = typer.Option(False, "--all", help="Re-check jobs already sorted.")):
+    """Apply hard filters from master.yaml preferences."""
+    ws, store = _open()
+    counts = pipeline.run_filters(ws, store, refilter=all_)
+    console.print(f"{counts['shortlisted']} shortlisted, {counts['filtered_out']} filtered out")
+    store.close()
+
+
+@app.command()
+def jobs(
+    stage: list[str] = typer.Option(["shortlisted"], "--stage", "-s",
+                                    help=f"One or more of: {', '.join(s.value for s in Stage)}, or 'all'."),
+    company: str = typer.Option(None, "--company", "-c"),
+    search: str = typer.Option(None, "--search", "-q", help="Text in title or description."),
+    limit: int = typer.Option(50, "--limit", "-n"),
+):
+    """List jobs."""
+    _, store = _open()
+    stages = None if "all" in stage else stage
+    rows = store.query(stages=stages, company=company, search=search, limit=limit)
+    table = Table(show_lines=False)
+    for col in ("#", "Company", "Title", "Location", "Posted", "Apply via", "Stage"):
+        table.add_column(col, overflow="fold")
+    for r in rows:
+        table.add_row(str(r["num"]), r["company"], r["title"],
+                      (r["location"] or "") + (" [remote]" if r["remote"] else ""),
+                      (r["posted_at"] or "")[:10], r["apply_method"], r["stage"])
+    console.print(table)
+    console.print(f"{len(rows)} shown")
+    store.close()
+
+
+@app.command()
+def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or full id.")):
+    """Show one job in full."""
+    _, store = _open()
+    r = store.get(ref)
+    if not r:
+        console.print("[red]No such job.[/red]")
+        raise typer.Exit(1)
+    console.print(f"[bold]{r['title']}[/bold] at [bold]{r['company']}[/bold]  (#{r['num']}, {r['id']})")
+    console.print(f"Location: {r['location']}{' (remote)' if r['remote'] else ''}   Type: {r['employment_type']}")
+    if r["compensation"]:
+        console.print(f"Compensation: {r['compensation']}")
+    console.print(f"Posted: {r['posted_at']}   Stage: {r['stage']}")
+    reasons = json.loads(r["filter_reasons"])
+    if reasons:
+        console.print(f"Filter notes: {'; '.join(reasons)}")
+    console.print(f"Posting: {r['url']}\nApply:   {r['apply_url']} ({r['apply_method']})\n")
+    console.print(r["description"])
+    store.close()
+
+
+@app.command()
+def stats():
+    """Counts by stage, and the most common reasons jobs were filtered out."""
+    _, store = _open()
+    for stage_name, n in sorted(store.stage_counts().items()):
+        console.print(f"{stage_name:>14}: {n}")
+    reasons = Counter()
+    for r in store.query(stages=[Stage.FILTERED_OUT.value], limit=None):
+        for reason in json.loads(r["filter_reasons"]):
+            # group variable parts: "location 'X' not in ...", "duplicate of <id>"
+            key = reason.split(" '")[0] if reason.startswith("location") else reason
+            reasons["duplicate" if key.startswith("duplicate of") else key] += 1
+    if reasons:
+        console.print("\nTop filter reasons:")
+        for reason, n in reasons.most_common(8):
+            console.print(f"  {n:>5}  {reason}")
+    store.close()
+
+
+if __name__ == "__main__":
+    app()

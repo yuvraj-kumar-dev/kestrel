@@ -1,0 +1,168 @@
+"""Workspace layout, config file and master profile loading."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from jobpilot.models import Preferences
+
+CONFIG_NAME = "jobpilot.yaml"
+
+DEFAULT_CONFIG = """\
+# jobpilot configuration. Personal data lives under data_dir (gitignored).
+data_dir: data
+
+sources:
+  # Company boards to poll. Format: <source>:<slug>
+  #   greenhouse:<board token>   e.g. https://job-boards.greenhouse.io/stripe  -> greenhouse:stripe
+  #   lever:<company>            e.g. https://jobs.lever.co/palantir          -> lever:palantir
+  #   lever:eu:<company>         for companies on Lever's EU instance
+  #   ashby:<org>                e.g. https://jobs.ashbyhq.com/openai         -> ashby:openai
+  watchlist:
+    - greenhouse:stripe
+    - lever:palantir
+    - ashby:openai
+
+llm:
+  # Used from phase 2 (scoring and drafting). Any LiteLLM model string.
+  default: gemini/gemini-2.5-flash
+  strong: anthropic/claude-sonnet-5-5
+
+apply:
+  mode: assisted   # dry-run | assisted | auto
+  daily_cap: 15
+"""
+
+MASTER_TEMPLATE = """\
+# Master profile: the single source of truth for scoring and tailoring.
+# Tailored resumes may only use facts written here. Give every fact a stable id.
+
+identity:
+  name: ""
+  email: ""
+  phone: ""
+  location: ""
+  links: { linkedin: "", github: "", portfolio: "" }
+  work_authorization: ""      # e.g. "US citizen", "Needs H-1B sponsorship"
+
+summary: ""
+
+experience:
+  - id: exp1
+    company: ""
+    title: ""
+    start: ""                 # YYYY-MM
+    end: ""                   # YYYY-MM or "present"
+    location: ""
+    facts:
+      - id: exp1.f1
+        text: ""              # one atomic, quantified achievement
+        skills: []
+
+skills:
+  - name: ""
+    years: 0
+    evidence: []              # fact ids, e.g. [exp1.f1]
+
+education:
+  - school: ""
+    degree: ""
+    year: ""
+
+certifications: []
+
+preferences:
+  title_include: []           # e.g. [data engineer, analytics engineer, data platform]
+  title_exclude: [intern, junior]
+  locations: []               # e.g. [New York, San Francisco, London]
+  remote_ok: true
+  remote_only: false
+  max_age_days: 30
+  company_blocklist: []
+  description_exclude: []     # e.g. ["security clearance required"]
+  salary_floor: null          # used by scoring in phase 2
+
+answer_bank:
+  # Reusable answers to common application questions.
+  notice_period: ""
+  sponsorship_required: ""
+  salary_expectation: ""
+  why_leaving: ""
+  relocation: ""
+"""
+
+
+@dataclass
+class Workspace:
+    root: Path
+    config: dict
+
+    @property
+    def data_dir(self) -> Path:
+        return self.root / self.config.get("data_dir", "data")
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "jobpilot.db"
+
+    @property
+    def profile_path(self) -> Path:
+        return self.data_dir / "profile" / "master.yaml"
+
+    @property
+    def watchlist(self) -> list[str]:
+        return list((self.config.get("sources") or {}).get("watchlist") or [])
+
+    def save_config(self):
+        (self.root / CONFIG_NAME).write_text(
+            yaml.safe_dump(self.config, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
+
+    def load_profile(self) -> dict:
+        if not self.profile_path.exists():
+            return {}
+        return yaml.safe_load(self.profile_path.read_text(encoding="utf-8")) or {}
+
+    def preferences(self) -> Preferences:
+        raw = self.load_profile().get("preferences") or {}
+        known = {k: v for k, v in raw.items() if k in Preferences.model_fields and v is not None}
+        return Preferences(**known)
+
+
+class NotInitialized(Exception):
+    pass
+
+
+def find_root(start: Path | None = None) -> Path:
+    if env := os.environ.get("JOBPILOT_HOME"):
+        return Path(env)
+    here = (start or Path.cwd()).resolve()
+    for d in (here, *here.parents):
+        if (d / CONFIG_NAME).exists():
+            return d
+    raise NotInitialized(f"No {CONFIG_NAME} found. Run `jobpilot init` first.")
+
+
+def load_workspace(start: Path | None = None) -> Workspace:
+    root = find_root(start)
+    config = yaml.safe_load((root / CONFIG_NAME).read_text(encoding="utf-8")) or {}
+    return Workspace(root=root, config=config)
+
+
+def init_workspace(root: Path) -> list[Path]:
+    """Create config and profile template if missing. Returns files created."""
+    created = []
+    cfg = root / CONFIG_NAME
+    if not cfg.exists():
+        cfg.write_text(DEFAULT_CONFIG, encoding="utf-8")
+        created.append(cfg)
+    ws = load_workspace(root)
+    if not ws.profile_path.exists():
+        ws.profile_path.parent.mkdir(parents=True, exist_ok=True)
+        ws.profile_path.write_text(MASTER_TEMPLATE, encoding="utf-8")
+        created.append(ws.profile_path)
+    return created

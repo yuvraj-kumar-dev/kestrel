@@ -1,0 +1,58 @@
+"""Source registry and the watchlist fetcher."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+import httpx
+
+from jobpilot.models import JobPosting
+from jobpilot.sources.ashby import AshbySource
+from jobpilot.sources.base import BoardNotFound, Source
+from jobpilot.sources.greenhouse import GreenhouseSource
+from jobpilot.sources.lever import LeverSource
+
+SOURCES: dict[str, Source] = {s.name: s for s in (GreenhouseSource(), LeverSource(), AshbySource())}
+
+
+def parse_board_ref(ref: str) -> tuple[Source, str]:
+    """'greenhouse:stripe' -> (GreenhouseSource, 'stripe'). Lever EU: 'lever:eu:acme'."""
+    name, _, slug = ref.partition(":")
+    if name not in SOURCES or not slug:
+        raise ValueError(f"Bad board reference {ref!r}; expected one of {list(SOURCES)} like 'greenhouse:stripe'")
+    return SOURCES[name], slug
+
+
+@dataclass
+class FetchReport:
+    jobs: list[JobPosting] = field(default_factory=list)
+    per_board: dict[str, int] = field(default_factory=dict)
+    errors: dict[str, str] = field(default_factory=dict)
+
+
+def fetch_watchlist(refs: list[str], client: httpx.Client | None = None, workers: int = 8) -> FetchReport:
+    report = FetchReport()
+    own_client = client is None
+    client = client or httpx.Client(timeout=30, follow_redirects=True)
+
+    def one(ref: str):
+        source, slug = parse_board_ref(ref)
+        return ref, source.fetch_board(client, slug)
+
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(one, ref): ref for ref in refs}
+            for fut, ref in futures.items():
+                try:
+                    _, jobs = fut.result()
+                    report.jobs.extend(jobs)
+                    report.per_board[ref] = len(jobs)
+                except BoardNotFound:
+                    report.errors[ref] = "board not found (check the slug)"
+                except (httpx.HTTPError, ValueError) as exc:
+                    report.errors[ref] = f"{type(exc).__name__}: {exc}"
+    finally:
+        if own_client:
+            client.close()
+    return report

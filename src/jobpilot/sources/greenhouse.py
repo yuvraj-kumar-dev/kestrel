@@ -1,0 +1,46 @@
+"""Greenhouse public Job Board API (no auth for reads).
+
+Docs: https://developers.greenhouse.io/job-board.html
+"""
+
+from __future__ import annotations
+
+from jobpilot.models import ApplyMethod, JobPosting
+from jobpilot.sources.base import Source, prettify_slug
+from jobpilot.textutil import html_to_text, looks_remote, parse_datetime
+
+
+class GreenhouseSource(Source):
+    name = "greenhouse"
+
+    def board_url(self, slug: str) -> str:
+        return f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"
+
+    def parse(self, slug: str, payload) -> list[JobPosting]:
+        jobs = []
+        for j in payload.get("jobs", []):
+            location = (j.get("location") or {}).get("name", "") or ""
+            departments = j.get("departments") or []
+            hosted = f"https://job-boards.greenhouse.io/{slug}/jobs/{j['id']}"
+            jobs.append(
+                JobPosting(
+                    source=self.name,
+                    company_slug=slug,
+                    external_id=str(j["id"]),
+                    company=j.get("company_name") or prettify_slug(slug),
+                    title=j.get("title", "").strip(),
+                    location=location,
+                    remote=looks_remote(location),
+                    workplace_type="remote" if looks_remote(location) else "",
+                    department=departments[0]["name"] if departments else "",
+                    description=html_to_text(j.get("content")),
+                    url=j.get("absolute_url") or hosted,
+                    # Always apply through the hosted form, which our submitter knows,
+                    # not the company's custom careers page.
+                    apply_url=hosted,
+                    apply_method=ApplyMethod.GREENHOUSE_FORM,
+                    posted_at=parse_datetime(j.get("first_published") or j.get("updated_at")),
+                    raw=j,
+                )
+            )
+        return jobs
