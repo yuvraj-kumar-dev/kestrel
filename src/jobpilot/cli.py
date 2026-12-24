@@ -13,6 +13,7 @@ from rich.table import Table
 from jobpilot import pipeline
 from jobpilot.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
 from jobpilot.models import Stage
+from jobpilot.profile import validate_profile
 from jobpilot.sources import parse_board_ref
 from jobpilot.store import Store
 
@@ -20,6 +21,8 @@ app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every
                   no_args_is_help=True)
 watch_app = typer.Typer(help="Manage the company watchlist.", no_args_is_help=True)
 app.add_typer(watch_app, name="watch")
+profile_app = typer.Typer(help="Work with the master profile.", no_args_is_help=True)
+app.add_typer(profile_app, name="profile")
 console = Console()
 
 
@@ -87,6 +90,27 @@ def watch_remove(refs: list[str]):
     ws.config.setdefault("sources", {})["watchlist"] = current
     ws.save_config()
     console.print(f"Watchlist now has {len(current)} boards.")
+
+
+@profile_app.command("validate")
+def profile_validate():
+    """Check master.yaml: schema, unique fact ids, evidence links, dates."""
+    ws, _ = _open()
+    if not ws.profile_path.exists():
+        console.print(f"[red]No profile at {ws.profile_path}. Run `jobpilot init`.[/red]")
+        raise typer.Exit(1)
+    report = validate_profile(ws.load_profile())
+    for e in report.errors:
+        console.print(f"[red]error[/red]   {e}")
+    for w in report.warnings:
+        console.print(f"[yellow]warning[/yellow] {w}")
+    if report.ok:
+        facts = len(report.profile.facts())
+        console.print(f"[green]Profile OK[/green]: {len(report.profile.experience)} roles, {facts} facts, "
+                      f"{len(report.warnings)} warning(s).")
+    else:
+        console.print(f"\n{len(report.errors)} error(s) in {ws.profile_path}")
+        raise typer.Exit(1)
 
 
 @app.command()

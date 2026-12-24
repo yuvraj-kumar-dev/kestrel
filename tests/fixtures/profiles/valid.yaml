@@ -1,0 +1,57 @@
+# Fictional profile for tests. Not a real person.
+identity:
+  name: Alex Rivera
+  email: alex@example.com
+  location: New York, NY
+  links: { linkedin: "https://linkedin.com/in/example", github: "" }
+  work_authorization: US citizen
+
+summary: Data engineer with 7 years building batch and streaming pipelines.
+
+experience:
+  - id: exp1
+    company: Northwind Logistics
+    title: Senior Data Engineer
+    start: 2022-03
+    end: present
+    location: New York, NY
+    facts:
+      - id: exp1.f1
+        text: Cut nightly warehouse load time from 6 hours to 40 minutes by moving 120 jobs to incremental dbt models.
+        skills: [dbt, snowflake, sql]
+      - id: exp1.f2
+        text: Led a team of 4 engineers that built the company's first streaming pipeline on Kafka.
+        skills: [kafka, python]
+        leadership: true
+  - id: exp2
+    company: Contoso Health
+    title: Data Engineer
+    start: 2019-01
+    end: 2022-02
+    facts:
+      - id: exp2.f1
+        text: Built Airflow DAGs that ingest claims data from 14 payers.
+        skills: [airflow, python]
+
+skills:
+  - name: python
+    years: 7
+    evidence: [exp1.f2, exp2.f1]
+  - name: dbt
+    years: 3
+    evidence: [exp1.f1]
+
+education:
+  - school: State University
+    degree: BS Computer Science
+    year: 2018
+
+preferences:
+  title_include: [data engineer]
+  locations: [New York]
+  home_country: US
+  remote_regions: [US]
+
+answer_bank:
+  notice_period: 2 weeks
+  sponsorship_required: "No"
