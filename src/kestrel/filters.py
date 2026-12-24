@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from kestrel.enrich import Enrichment, enrich
 from kestrel.enrich.geo import CITY_ALIASES, COUNTRIES, expand, resolve_place
 from kestrel.models import SENIORITY_RANK, FilterResult, JobPosting, Preferences
+from kestrel.normalize import normalize_company
 
 
 def _has_term(text: str, term: str) -> bool:
@@ -141,3 +142,18 @@ def apply_filters(job: JobPosting, prefs: Preferences, now: datetime | None = No
         reasons.append(why)
 
     return FilterResult(passed=not reasons, reasons=reasons)
+
+
+def company_reason(company: str, prefs: Preferences, rejected: dict, applied: dict,
+                   now: datetime | None = None) -> str | None:
+    """Per-company limits (1.5-17): cooldown after a rejection, and applications per week.
+    rejected/applied come from Store.company_history()."""
+    key = normalize_company(company)
+    if prefs.company_cooldown_days and key in rejected:
+        days = ((now or datetime.now(UTC)) - rejected[key]).days
+        if days < prefs.company_cooldown_days:
+            return f"{company} rejected you {days} days ago (cooldown {prefs.company_cooldown_days} days)"
+    if prefs.max_per_company_per_week and applied.get(key, 0) >= prefs.max_per_company_per_week:
+        return (f"already {applied[key]} application(s) to {company} this week "
+                f"(max_per_company_per_week {prefs.max_per_company_per_week})")
+    return None

@@ -115,7 +115,8 @@ preferences:
   exclude_clearance: true     # drop postings that require a security clearance
   seniority_min: null         # intern|junior|mid|senior|lead|staff|manager|principal|director|vp
   seniority_max: null
-  max_per_company_per_week: null
+  max_per_company_per_week: null   # e.g. 2: once 2 applications to a company are approved this week, hide the rest
+  company_cooldown_days: null      # e.g. 90: hide a company for 90 days after it rejects you (`kestrel outcome`)
 
 answer_bank:
   # Reusable answers to common application questions.

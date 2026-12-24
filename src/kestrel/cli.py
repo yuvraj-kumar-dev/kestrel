@@ -431,6 +431,35 @@ def show(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`, or full
 
 
 @app.command()
+def outcome(
+    ref: str = typer.Argument(..., help="Job # from `kestrel jobs`, or full id."),
+    result: str = typer.Argument(..., help="rejected | interview | offer | withdrawn | ghosted"),
+    note: str = typer.Option("", "--note", help="Free text, kept with the event."),
+):
+    """Record what happened with an application. A rejection starts the company cooldown."""
+    ws, store = _open()
+    row = store.get(ref)
+    if not row:
+        console.print("[red]No such job.[/red]")
+        raise typer.Exit(1)
+    try:
+        store.record_outcome(row["id"], result, note)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from None
+    console.print(f"Recorded: {row['title']} at {row['company']}: {result}")
+    if result == "rejected":
+        prefs = _prefs_or_exit(ws)
+        if prefs.company_cooldown_days:
+            hidden = pipeline.apply_company_limits(ws, store)
+            console.print(f"{row['company']} is on cooldown for {prefs.company_cooldown_days} days; "
+                          f"{hidden} shortlisted job(s) there hidden.")
+        else:
+            console.print("Set company_cooldown_days in your preferences to hide this company for a while.")
+    store.close()
+
+
+@app.command()
 def resolve(urls: list[str] = typer.Argument(..., help="Job or apply links from anywhere")):
     """Map job links to their canonical ATS posting and how they can be applied to."""
     _, store = _open()

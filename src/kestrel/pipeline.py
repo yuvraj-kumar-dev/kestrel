@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 import httpx
 
 from kestrel.config import Workspace
-from kestrel.filters import apply_filters
+from kestrel.filters import apply_filters, company_reason
 from kestrel.http import RetryingClient
 from kestrel.models import Stage
 from kestrel.sources import SOURCES, board_name, fetch_watchlist, parse_board_ref
@@ -81,6 +82,19 @@ def hydrate_shortlisted(ws: Workspace, store: Store, limit: int = 200) -> int:
     return len(done)
 
 
+def apply_company_limits(ws: Workspace, store: Store) -> int:
+    """Move shortlisted jobs that now break a per-company limit to FILTERED_OUT. Run after
+    recording a rejection, and (Stage 3) after approving an application."""
+    prefs = ws.preferences()
+    rejected, applied = store.company_history()
+    updates = []
+    for row in store.query(stages=[Stage.SHORTLISTED.value], limit=None):
+        if why := company_reason(row["company"], prefs, rejected, applied):
+            updates.append((row["id"], Stage.FILTERED_OUT, [*json.loads(row["filter_reasons"] or "[]"), why]))
+    store.set_stages(updates)
+    return len(updates)
+
+
 def run_filters(ws: Workspace, store: Store, refilter: bool = False) -> dict[str, int]:
     """Move DISCOVERED jobs to SHORTLISTED or FILTERED_OUT. With refilter, also re-check
     jobs already sorted by an earlier run (useful after editing preferences)."""
@@ -91,10 +105,14 @@ def run_filters(ws: Workspace, store: Store, refilter: bool = False) -> dict[str
         stages += [Stage.SHORTLISTED.value, Stage.FILTERED_OUT.value]
     counts = {"shortlisted": 0, "filtered_out": 0}
     updates = []
+    rejected, applied = store.company_history()
     for row in store.query(stages=stages, limit=None):
         if row["duplicate_of"] or row["already_applied"]:
             continue  # stays filtered out; reasons were set at discovery
         res = apply_filters(row_to_posting(row), prefs)
+        if why := company_reason(row["company"], prefs, rejected, applied):
+            res.passed = False
+            res.reasons.append(why)
         stage = Stage.SHORTLISTED if res.passed else Stage.FILTERED_OUT
         updates.append((row["id"], stage, res.reasons))
         counts[stage.value] += 1

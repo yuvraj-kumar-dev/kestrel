@@ -106,7 +106,8 @@ class Preferences(BaseModel):
     exclude_clearance: bool = True
     seniority_min: Seniority | None = None
     seniority_max: Seniority | None = None
-    max_per_company_per_week: int | None = None
+    max_per_company_per_week: int | None = Field(default=None, ge=1)
+    company_cooldown_days: int | None = Field(default=None, ge=1)
 
     @field_validator("home_country", "salary_currency")
     @classmethod

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from kestrel.enrich import ENRICH_VERSION, Enrichment, enrich
 from kestrel.enrich.geo import expand
 from kestrel.migrations import jd_hash, migrate
 from kestrel.models import JobPosting, Stage
+from kestrel.normalize import normalize_company
 
 _CONTENT_COLS = (
     "company", "title", "location", "remote", "workplace_type", "department", "employment_type",
@@ -347,6 +348,36 @@ class Store:
         with self.db:
             self.db.executemany("UPDATE jobs SET signals_json = ?, legitimacy = ? WHERE id = ?", updates)
         return counts
+
+    OUTCOMES = ("rejected", "interview", "offer", "withdrawn", "ghosted")
+
+    def record_outcome(self, job_id: str, outcome: str, note: str = ""):
+        if outcome not in self.OUTCOMES:
+            raise ValueError(f"outcome must be one of {', '.join(self.OUTCOMES)}")
+        row = self.get(job_id)
+        with self.db:
+            self._event(row["id"], "outcome", outcome=outcome, company=row["company"],
+                        company_key=normalize_company(row["company"]), note=note)
+
+    def company_history(self, now: datetime | None = None) -> tuple[dict[str, datetime], dict[str, int]]:
+        """({company_key: last rejection time}, {company_key: applications approved or submitted in
+        the last 7 days}). Keys are normalized company names, so every board of a company counts."""
+        now = now or datetime.now(UTC)
+        rejected: dict[str, datetime] = {}
+        for r in self.db.execute("SELECT at, detail_json FROM events WHERE kind = 'outcome'"):
+            d = json.loads(r["detail_json"])
+            if d.get("outcome") == "rejected":
+                at = datetime.fromisoformat(r["at"])
+                key = d.get("company_key") or normalize_company(d.get("company", ""))
+                rejected[key] = max(at, rejected.get(key, at))
+        week_ago = (now - timedelta(days=7)).isoformat(timespec="seconds")
+        applied: dict[str, int] = {}
+        for r in self.db.execute(
+            "SELECT DISTINCT j.id, j.company FROM events e JOIN jobs j ON j.id = e.job_id"
+            " WHERE e.to_stage IN ('approved', 'submitted') AND e.at >= ?", (week_ago,)):
+            key = normalize_company(r["company"])
+            applied[key] = applied.get(key, 0) + 1
+        return rejected, applied
 
     def last_digest(self) -> int | None:
         """Event id of the last digest. Ids, not timestamps: those have one-second resolution."""

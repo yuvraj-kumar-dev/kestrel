@@ -3,7 +3,7 @@
 A local-first job search pipeline: discover → filter → score → tailor → **you approve** → apply.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it.
 
-**Status: Stage 1.5 (hardening), P0 and 1.5-11 to 1.5-13 complete.** Discovery from Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable and Personio; a company-name resolver; any job link resolved to its canonical posting; deterministic parsing of location, remote scope, pay, visa sponsorship, clearance and seniority; hard filters; dedupe across sources; a sanitizer that strips hidden text and flags prompt-injection lines; a migrating SQLite database with history. Scoring, tailoring, review and applying come next (see [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md)).
+**Status: Stage 1.5 (hardening) complete.** Discovery from Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable and Personio; a company-name resolver; any job link resolved to its canonical posting; deterministic parsing of location, remote scope, pay, visa sponsorship, clearance and seniority; hard filters; dedupe across sources; a sanitizer that strips hidden text and flags prompt-injection lines; a migrating SQLite database with history. Scoring, tailoring, review and applying come next (see [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md)).
 
 ## Quick start
 
@@ -54,13 +54,14 @@ By hand:
 | `show <#>` | Full job detail, parsed fields, legitimacy reasons and sanitizer flags |
 | `stats` | Stage counts (open/closed), filter reasons, alerts |
 | `export [-f csv\|md] [-s stage] [-o file]` | Tracker of shortlisted and later jobs; CSV opens in Excel (default `data/exports/kestrel-<date>.csv`) |
+| `outcome <#> rejected\|interview\|offer\|withdrawn\|ghosted` | Record what happened. A rejection starts the company cooldown |
 | `digest [--dry-run] [--all]` | Send jobs shortlisted since the last digest to the `notify.channels` in `kestrel.yaml` |
 | `schedule install [--every 6h] [--dry-run] / show / remove` | Run `discover --digest` on a schedule (Windows Task Scheduler, or cron) |
 | `doctor` | Config, profile, database integrity, data folder and disk space, board health |
 
 ### Preferences
 
-Set them in the `preferences` block of `data/profile/master.yaml`. Unknown keys are an error, so a typo can't silently turn a filter off. Besides titles and locations, you can set `home_country`, `remote_regions` (e.g. `[US]` or `[EU, GB]`), `salary_floor` with `salary_currency` and `salary_unknown_policy`, `needs_sponsorship`, `exclude_clearance`, and a `seniority_min`/`seniority_max` band. Every rejected job records the reason (`kestrel show <#>`).
+Set them in the `preferences` block of `data/profile/master.yaml`. Unknown keys are an error, so a typo can't silently turn a filter off. Besides titles and locations, you can set `home_country`, `remote_regions` (e.g. `[US]` or `[EU, GB]`), `salary_floor` with `salary_currency` and `salary_unknown_policy`, `needs_sponsorship`, `exclude_clearance`, a `seniority_min`/`seniority_max` band, `company_cooldown_days` (hide a company for N days after it rejects you) and `max_per_company_per_week` (counts applications approved or submitted, across all of a company's boards). Every rejected job records the reason (`kestrel show <#>`).
 
 ### How dedupe works
 
