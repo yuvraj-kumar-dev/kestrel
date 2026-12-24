@@ -1,0 +1,532 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8201690",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3549665,
+   "location": {
+    "name": "Dublin or Germany (Berlin or Remote)"
+   },
+   "metadata": null,
+   "id": 8201690,
+   "updated_at": "2026-12-15T17:30:22-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, DACH, Commercial (Existing Business)",
+   "company_name": "Stripe",
+   "first_published": "2026-09-14T13:14:36-04:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;h1&gt;Account Executive, DACH, Commercial (Existing Business)&lt;/h1&gt;\n&lt;h2&gt;&lt;strong&gt;About Stripe&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies, from the world’s largest enterprises to the most ambitious startups, use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone’s reach while doing the most important work of your career.&lt;/p&gt;\n&lt;h2&gt;&lt;strong&gt;About the team&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;The Commercial Grower team works with the most ambitious and fastest growing companies in the Commercial segment. Our Commercial segment includes businesses typically processing $20M–$50M in annual payment volume. Stripe’s payments and financial infrastructure unlocks new revenue streams and growth opportunities for these businesses. The Commercial Grower team supports our users to increase their domestic presence whilst expanding into new territories and unlocking new revenue streams. This is a role that can be based out of our Dublin or Berlin office or Germany remote.&amp;nbsp;&lt;/p&gt;\n&lt;h2&gt;&lt;strong&gt;What you’ll do&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;As an Account Executive (Existing Business), you will deepen and expand partnerships between Stripe and the most innovative and fastest-growing companies in EMEA by helping them to understand how Stripe’s online commerce infrastructure can make payments a competitive advantage for their businesses.&lt;/p&gt;\n&lt;p&gt;&amp;nbsp;&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;Responsibilities&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Directly manage and nurture a named account list and develop territory and account plans for winning and expanding business with the Commercial segment.&lt;/li&gt;\n&lt;li&gt;Own the renewal and retention strategy for your territory, proactively identifying and mitigating churn risk.&lt;/li&gt;\n&lt;li&gt;Build and maintain key relationships with C-level executives, while orchestrating the right executive touch points as well.&lt;/li&gt;\n&lt;li&gt;Work with company leaders from multiple functions (e.g., Engineering, Product, and Finance) to lead complex product workshops and financial analyses&lt;/li&gt;\n&lt;li&gt;Orchestrate cross-functional teams including Solutions Architects, Customer Success, and Product Specialists to deliver technical value and drive activation&lt;/li&gt;\n&lt;li&gt;Contribute to shaping our Commercial strategy and building repeatable processes and scaled engagement models.&lt;/li&gt;\n&lt;li&gt;Develop strategies for growing wallet share, driving multi-product adoption, and defending/expanding existing revenue for your named account list.&lt;/li&gt;\n&lt;li&gt;Lead and contribute to team projects to develop and refine our sales process&lt;/li&gt;\n&lt;li&gt;Engage with internal Product and Engineering teams to help drive product and DACH market strategy.&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;&lt;strong&gt;Who you are&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;You are a top class salesperson and relationship manager capable of engaging in business and technical conversations at multiple levels of the organization, including the CTO, COO, and CFO. You are used to building value in competitive situations and enjoy working on products that require deep product understanding, combined with technical knowledge. A positive attitude and tireless work ethic when encountering blockers to success, whether external or internal. You are naturally curious and analytical and enjoy digging into business models and helping customers quantify their investment decisions.&lt;/p&gt;\n&lt;h3&gt;Minimum requirements&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Fluent in German&lt;/li&gt;\n&lt;li&gt;7+ years of sales experience, preferably selling a technical product, with a track record of top performance&lt;/li&gt;\n&lt;li&gt;Experience moving sales processes forward from inception to close by leading complex, multi-party sales in a highly consultative manner, understanding strategies and applying value proposition&lt;/li&gt;\n&lt;li&gt;Ability to operate in a highly ambiguous and fast-paced environment&lt;/li&gt;\n&lt;li&gt;Great listening skills and ability to quickly become a trusted resource for decision-makers across technology and finance orgs within software companies&lt;/li&gt;\n&lt;li&gt;Proven ability to lead complex negotiations involving bespoke commercial agreements and cost models&lt;/li&gt;\n&lt;li&gt;Superior verbal and written communication skills&lt;/li&gt;\n&lt;li&gt;Highly curious with a strong interest in technology&amp;nbsp;&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h3&gt;Preferred requirements&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Prior experience at a growth stage Internet/Software company&lt;/li&gt;\n&lt;li&gt;Experience in fintech/payments is a plus, but not prerequisite&lt;/li&gt;\n&lt;/ul&gt;\n&lt;p&gt;&lt;br&gt;&lt;br&gt;&lt;/p&gt;",
+   "departments": [
+    {
+     "id": 81431,
+     "name": "1185 Account Executives (EMEA)",
+     "child_ids": [],
+     "parent_id": 81962
+    }
+   ],
+   "offices": [
+    {
+     "id": 87011,
+     "name": "Ireland Locations",
+     "location": null,
+     "child_ids": [
+      80459,
+      80460
+     ],
+     "parent_id": 17446
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": false,
+   "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/8201690/ai_opt_out"
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8416478",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": true
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3632276,
+   "location": {
+    "name": "Singapore"
+   },
+   "metadata": null,
+   "id": 8416478,
+   "updated_at": "2026-12-15T17:30:35-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive Product (Billing) - China Market",
+   "company_name": "Stripe",
+   "first_published": "2026-12-09T22:37:38-05:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;h2&gt;&lt;strong&gt;Who we are &lt;/strong&gt;&lt;/h2&gt;\n&lt;h3&gt;&lt;strong&gt;About Stripe&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;&lt;span style=&quot;font-weight: 400;&quot;&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies - from the world’s largest enterprises to the most ambitious startups - use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone&#39;s reach while doing the most important work of your career.&lt;/span&gt;&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;About the team&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;The Revenue Suite Product Sales is a team of functional and technical specialists who both lead and advise on deals for the most strategically important products in Stripe’s portfolio.&amp;nbsp; The Sales team has been tasked with attacking a $100B market opportunity for back office finance automation across billing, tax, revenue reporting, and data.&lt;/p&gt;\n&lt;h2&gt;&lt;strong&gt;What you’ll do&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;As an Account Executive, Product (AEP) for Billing, you&#39;ll be the Billing specialist for China&#39;s fastest-growing startups and AI companies. Working in close partnership with core Account Executives, you&#39;ll lead the Billing deal strategy and sales motion, from identifying opportunities through to close. You&#39;ll drive both net-new Billing wins and expansion within existing Stripe customers, partnering with them early and growing with them as they scale. You&#39;ll advise founders and technical leaders on subscription, usage-based, and hybrid pricing models, and serve as the go-to Billing expert for the regional sales team. You&#39;ll collaborate with the core sales, marketing, product marketing, and product teams to build and execute against our Billing go-to-market strategy for China.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;Responsibilities&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Drive Billing revenue across China&#39;s ecosystem to achieve targets&lt;/li&gt;\n&lt;li&gt;Partner with core Account Executives to identify, qualify, and close Billing opportunities, leading product-specific deal strategy while core AEs lead the overall account relationship&lt;/li&gt;\n&lt;li&gt;Generate new Billing pipeline, both within core AE territories and through your own prospecting across the region&lt;/li&gt;\n&lt;li&gt;Advise customers on monetization strategy, including subscription, usage-based, and hybrid pricing models&lt;/li&gt;\n&lt;li&gt;Lead in-depth product discussions, demos, and solution design with founders, technical teams, and finance leaders&lt;/li&gt;\n&lt;li&gt;Enable core sales teams on Billing positioning, use cases, and competitive differentiation, including against in-house billing builds and other subscription management and invoicing platforms&lt;/li&gt;\n&lt;li&gt;Build relationships across the regional startup ecosystem, including founders, investors, and accelerators, to source and grow opportunities&lt;/li&gt;\n&lt;li&gt;Synthesize and relay customer feedback and our findings to inform Stripe&#39;s Billing product roadmap&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;&lt;strong&gt;Who you are&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;&lt;span style=&quot;font-weight: 400;&quot;&gt;We&#39;re looking for someone who meets the minimum requirements to be considered for the role. If you meet these requirements, you are encouraged to apply. The preferred qualifications are a bonus, not a requirement.&lt;/span&gt;&lt;/p&gt;\n&lt;p&gt;&lt;span style=&quot;font-weight: 400;&quot;&gt;You&#39;re an adept salesperson, capable of engaging in business-level and technical conversations at multiple levels of the organization, including CEO, CFO, and CTO. You&#39;re used to building value in competitive situations and enjoy working on products that require deep product understanding, combined with technical knowledge. You&#39;re as comfortable working with clients as with internal stakeholders (including executives). You&#39;re excited to become an expert and to share your knowledge. You&#39;re an organized self-starter, an excellent communicator who is detail-oriented and has a track record for improving the processes and organizations around you.&lt;/span&gt;&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;Minimum requirements&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;8+ years of sales or prospecting experience at a technology company and a track record of top performance&lt;/li&gt;\n&lt;li&gt;Owning a direct sales quota, with direct sales experience closing new business and expanding existing users&lt;/li&gt;\n&lt;li&gt;A proven ability to build strong collaborative working relationships with business partners&lt;/li&gt;\n&lt;li&gt;The ability to deal with ambiguity and thrive in an unstructured, fast-moving environment&lt;/li&gt;\n&lt;li&gt;A proven ability to be a self-starter capable of driving business results without significant supervision&lt;/li&gt;\n&lt;li&gt;A hands-on mentality&lt;/li&gt;\n&lt;li&gt;Professional proficiency in spoken and written Mandarin to conduct discovery and sales conversations with Mandarin-speaking users in the China market, and English to collaborate with global colleagues and work with product documentation.&lt;/li&gt;\n&lt;li&gt;Strong presentation skills, particularly for in-person meetings with multiple stakeholders&lt;/li&gt;\n&lt;li&gt;Proven ability to lead complex negotiations involving bespoke commercial agreements&lt;/li&gt;\n&lt;li&gt;Ability to understand complex technical requirements and craft solutions across multiple stakeholders&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h3&gt;&lt;strong&gt;Preferred qualifications&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Experience selling financial services or similar software&lt;/li&gt;\n&lt;li&gt;Experience in selling billing solutions&lt;/li&gt;\n&lt;li&gt;Proven ability to sell in a fast-paced environment&lt;/li&gt;\n&lt;/ul&gt;",
+   "departments": [
+    {
+     "id": 295359,
+     "name": "1644 Product Sales - Prime Billing",
+     "child_ids": [],
+     "parent_id": 401044
+    }
+   ],
+   "offices": [
+    {
+     "id": 86997,
+     "name": "Singapore Locations",
+     "location": null,
+     "child_ids": [
+      81542,
+      106345
+     ],
+     "parent_id": 4260
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": false,
+   "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/8416478/ai_opt_out"
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8441541",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": true
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3649366,
+   "location": {
+    "name": "Singapore"
+   },
+   "metadata": null,
+   "id": 8441541,
+   "updated_at": "2026-12-15T17:30:36-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, China (Grower)",
+   "company_name": "Stripe",
+   "first_published": "2026-12-06T19:17:18-05:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;h2&gt;&lt;strong&gt;Who we are&lt;/strong&gt;&lt;/h2&gt;\n&lt;h3&gt;&lt;strong&gt;About Stripe&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies—from the world’s largest enterprises to the most ambitious startups—use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone’s reach while doing the most important work of your career.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;About the team&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;The China sales team helps businesses connect with customers around the world through Stripe’s financial infrastructure.&lt;/p&gt;\n&lt;p&gt;Within this team, the&amp;nbsp;Account Executive, China -- you&#39;ll drive future growth at Stripe by building relationships with prospective users and turning them into happy Stripe users.&lt;/p&gt;\n&lt;h2&gt;&lt;strong&gt;What you’ll do&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;You are an adept salesperson, capable of engaging in business-level and technical conversations at multiple levels of the organization, including the CTO, COO, and CFO. You have experience working with mid-market and enterprise companies. You have an in-depth understanding of the buyer journey and can lead a complex, multi-party sale in a highly consultative manner. You are used to building value in competitive situations and enjoy working on products that require deep product understanding, combined with technical knowledge. You are naturally curious and enjoy digging into business models and helping businesses quantify their investment decisions. You get excited about relationship building, and are capable of independently leading a sales cycle from start to finish. You like to actively participate in the development of our sales process, the articulation of our value proposition, and the creation of key tools and assets.&lt;/p&gt;\n&lt;p&gt;If you&#39;re motivated, smart, persistent, and a great teammate, we want to hear from you.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;Responsibilities&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Own a named account list and develop account plans for winning and expanding business with mid-market and enterprise companies in the China region&lt;/li&gt;\n&lt;li&gt;Own the full sales cycle from lead to close for upper-middle-market and enterprise companies&lt;/li&gt;\n&lt;li&gt;Develop relationships with executive stakeholders with existing clients&lt;/li&gt;\n&lt;li&gt;Work with company leaders from multiple functions (e.g., Engineering, Product, and Finance) to lead complex product workshops and financial analyses&lt;/li&gt;\n&lt;li&gt;Lead and contribute to team projects to develop and refine our sales process&lt;/li&gt;\n&lt;li&gt;Engage with Product and Engineering teams to help drive product strategy&lt;/li&gt;\n&lt;li&gt;Build a compelling partner strategy for your key accounts, engage with the channel team and lead the joint sales approach&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;&lt;strong&gt;Who you are&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;We’re looking for someone who meets the minimum requirements to be considered for the role. If you meet these requirements, you are encouraged to apply. The preferred qualifications are a bonus, not a requirement.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;Minimum requirements&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;5+ years of software sales experience selling to large users in the China market, preferably at a technology company, with a track record of top performance&lt;/li&gt;\n&lt;li&gt;Ability to understand the Stripe API and build great relationships with highly technical customers&lt;/li&gt;\n&lt;li&gt;Ability to understand complex requirements and craft custom solutions&lt;/li&gt;\n&lt;li&gt;Strong problem-solving and quantitative capabilities including comfort with basic modeling&lt;/li&gt;\n&lt;li&gt;Deep understanding of the China cross-border business landscape&lt;/li&gt;\n&lt;li&gt;Professional proficiency in spoken and written Mandarin to conduct discovery and sales conversations with Mandarin-speaking users in the China market, and English to collaborate with global colleagues and work with product documentation.&lt;/li&gt;\n&lt;li&gt;Ability to operate in a highly ambiguous and fast-paced environment&lt;/li&gt;\n&lt;li&gt;Curiosity about technology and the ability to learn how businesses use payment infrastructure.&lt;/li&gt;\n&lt;li&gt;Ability to work independently, adapt to changing priorities, and collaborate across teams.&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h3&gt;&lt;strong&gt;Preferred qualifications&lt;/strong&gt;&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Experience selling payments, financial technology, SaaS, cloud services, or developer-focused products.&lt;/li&gt;\n&lt;li&gt;Familiarity with China-based businesses serving international customers and the challenges they encounter when expanding globally.&lt;/li&gt;\n&lt;li&gt;Experience helping business grow and expand to broader product usage.&lt;/li&gt;\n&lt;li&gt;Familiarity with CRM systems and sales-engagement tools.&lt;/li&gt;\n&lt;/ul&gt;",
+   "departments": [
+    {
+     "id": 81432,
+     "name": "1195 Account Executives (APAC)",
+     "child_ids": [],
+     "parent_id": 81963
+    }
+   ],
+   "offices": [
+    {
+     "id": 86997,
+     "name": "Singapore Locations",
+     "location": null,
+     "child_ids": [
+      81542,
+      106345
+     ],
+     "parent_id": 4260
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": false,
+   "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/8441541/ai_opt_out"
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8319488",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3596638,
+   "location": {
+    "name": "London"
+   },
+   "metadata": null,
+   "id": 8319488,
+   "updated_at": "2026-12-15T17:30:28-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive- Enterprise Grower",
+   "company_name": "Stripe",
+   "first_published": "2026-11-02T04:45:37-05:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;h2&gt;&lt;strong&gt;Who we are&lt;/strong&gt;&lt;/h2&gt;\n&lt;h3&gt;&lt;strong&gt;About Stripe&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies—from the world’s largest enterprises to the most ambitious startups—use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone’s reach while doing the most important work of your career.&lt;/p&gt;\n&lt;h3&gt;&lt;strong&gt;About the team&lt;/strong&gt;&lt;/h3&gt;\n&lt;p&gt;The UK Enterprise sales team works with some of Stripe’s largest users across banking, energy, and the public sector. We help these organisations improve customer experiences, grow their businesses, and expand their use of Stripe.&lt;/p&gt;\n&lt;h2&gt;&lt;strong&gt;What you’ll do&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;As an Account Executive, Existing Business, you’ll build long-term partnerships with large, complex organisations. You’ll combine strategic account management with proactive opportunity development to expand Stripe’s role within each account.&lt;/p&gt;\n&lt;h3&gt;Responsibilities&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Develop and execute account plans to retain and grow a named portfolio of strategic enterprise accounts.&lt;/li&gt;\n&lt;li&gt;Build trusted relationships with C-level executives and coordinate engagement with Stripe’s leadership.&lt;/li&gt;\n&lt;li&gt;Identify new stakeholders and opportunities to expand Stripe’s products and share of wallet.&lt;/li&gt;\n&lt;li&gt;Own the expansion sales cycle, from opportunity development through negotiation, close, and coordination with activation teams.&lt;/li&gt;\n&lt;li&gt;Partner with product and technical specialists to lead workshops, develop solutions, and build financial cases for investment.&lt;/li&gt;\n&lt;li&gt;Contribute to sector strategy and develop repeatable sales processes and engagement models.&lt;/li&gt;\n&lt;li&gt;Share user insights with Product and Engineering to inform product strategy.&lt;/li&gt;\n&lt;li&gt;Maintain accurate account plans, opportunity records, and forecasts.&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;&lt;strong&gt;Who you are&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;You’re a consultative salesperson who builds executive sponsorship and turns existing customer relationships into long-term partnerships. You’re comfortable with business and technical conversations, understand complex business models, and help users quantify the value of their investment.&lt;/p&gt;\n&lt;p&gt;You bring curiosity, sound judgment, and initiative. You can develop an approach without an established playbook, bring in the right partners, and act on feedback.&lt;/p&gt;\n&lt;h3&gt;Minimum requirements&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;7+ years of sales experience with strong commercial results and extensive experience selling technology products or services to upper middle market or enterprise organisations.&lt;/li&gt;\n&lt;li&gt;Experience growing existing enterprise accounts through executive relationships, account planning, and new opportunity development.&lt;/li&gt;\n&lt;li&gt;Experience working with organisations in banking, energy, or the public sector.&lt;/li&gt;\n&lt;li&gt;A track record of leading complex, multi-party sales from inception to close through a consultative, value-based approach.&lt;/li&gt;\n&lt;li&gt;Experience building trust with executive decision-makers across technology, finance, and business functions.&lt;/li&gt;\n&lt;li&gt;An ability to understand complex technical requirements and explain relevant solutions.&lt;/li&gt;\n&lt;li&gt;Strong listening, presentation, and written communication skills, with experience negotiating bespoke commercial agreements.&lt;/li&gt;\n&lt;li&gt;Persistence and an ability to work independently through ambiguity and internal or external blockers.&lt;/li&gt;\n&lt;li&gt;A disciplined approach to CRM, account planning, and forecasting.&lt;/li&gt;\n&lt;/ul&gt;",
+   "departments": [
+    {
+     "id": 81431,
+     "name": "1185 Account Executives (EMEA)",
+     "child_ids": [],
+     "parent_id": 81962
+    }
+   ],
+   "offices": [
+    {
+     "id": 87009,
+     "name": "United Kingdom Locations",
+     "location": null,
+     "child_ids": [
+      186827,
+      80466,
+      80465
+     ],
+     "parent_id": 17446
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": false,
+   "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/8319488/ai_opt_out"
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8332467",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3601697,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "metadata": null,
+   "id": 8332467,
+   "updated_at": "2026-12-15T17:31:50-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, AI Sales",
+   "company_name": "Stripe",
+   "first_published": "2026-11-06T10:32:55-05:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;h2&gt;Who we are&lt;/h2&gt;\n&lt;h3&gt;About Stripe&lt;/h3&gt;\n&lt;p&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies - from the world’s largest enterprises to the most ambitious startups - use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone&#39;s reach while doing the most important work of your career.&lt;/p&gt;\n&lt;h3&gt;About the team&lt;/h3&gt;\n&lt;p&gt;The AI team is focused on one of Stripe’s most strategic growth areas: enabling the monetization and scaling of AI-native and AI-enabled businesses. We’re in a unique position – partnering with the world’s most ambitious AI companies (the likes of OpenAI, Anthropic, NVIDIA, etc) building on the frontier of artificial intelligence -- across infrastructure, foundation models, agents, and applications -- to help them grow and commercialize globally using Stripe’s full financial stack.&lt;/p&gt;\n&lt;p&gt;As part of Stripe’s GTM / Sales organization, this team works closely with Product, Engineering, and Marketing to shape Stripe’s AI GTM strategy and ensure that the world’s leading AI companies -- from early-stage innovators to the largest public players -- choose Stripe as their monetization platform.&lt;/p&gt;\n&lt;h3&gt;What you’ll do&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Work with existing Stripe customers in the AI Industry to develop and execute long-term sales strategies to expand Stripe’s revenue&lt;/li&gt;\n&lt;li&gt;Own the full sales cycle, from business case development, to deal structuring and negotiating, to close&lt;/li&gt;\n&lt;li&gt;Develop account plans and cross sell into your list of strategic AI customers, driving growth through expansion and new revenue streams&amp;nbsp;&lt;/li&gt;\n&lt;li&gt;Drive deal strategy and commercial negotiations for large, complex renewals&lt;/li&gt;\n&lt;li&gt;Develop relationships with executive stakeholders within your book of business, deeply understanding problems they are solving and helping drive to solutions&lt;/li&gt;\n&lt;li&gt;Be responsible for account mapping and coordinating effective meetings with the appropriate external stakeholders expanding the customer relationship&lt;/li&gt;\n&lt;li&gt;Lead and contribute to team projects to develop and refine our sales process and help shape the Stripe sales culture&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h3&gt;Minimum requirements&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;8+ years of sales experience, preferably selling a technical product, with a track record of top performance&lt;/li&gt;\n&lt;li&gt;2+ years leading complex sales cycles with AI Native or Enterprise organizations required&lt;/li&gt;\n&lt;li&gt;Ability to understand technical requirements and craft solutions across multiple products&lt;/li&gt;\n&lt;li&gt;Ability to develop and execute account plans spanning multiple business units across complex organizations&lt;/li&gt;\n&lt;li&gt;A knack for working well with a wide range of people, both internally and externally&lt;/li&gt;\n&lt;li&gt;Strong presentation skills, particularly for in-person meetings with multiple stakeholders&lt;/li&gt;\n&lt;li&gt;Proven ability to lead complex negotiations involving bespoke commercial agreements&lt;/li&gt;\n&lt;li&gt;Superior verbal and written communication skills&lt;/li&gt;\n&lt;li&gt;Ability to operate in a highly ambiguous and fast-paced environment&lt;/li&gt;\n&lt;li&gt;Strong interest in technology and a deep understanding of the space&lt;/li&gt;\n&lt;/ul&gt;",
+   "departments": [
+    {
+     "id": 380786,
+     "name": "1654 Account Executives (AI)",
+     "child_ids": [],
+     "parent_id": 297997
+    }
+   ],
+   "offices": [
+    {
+     "id": 65234,
+     "name": "US",
+     "location": null,
+     "child_ids": [
+      89623,
+      249942,
+      249943,
+      230657,
+      433358,
+      61413,
+      80440,
+      344486,
+      83778,
+      61414,
+      83767,
+      83768,
+      83776,
+      83769,
+      83770,
+      83771,
+      83772,
+      83773,
+      83774,
+      89624,
+      83789,
+      83775,
+      83777,
+      83779,
+      83780,
+      83820,
+      83781,
+      83782,
+      83783,
+      83784,
+      83785,
+      83786,
+      83787,
+      83821,
+      83788,
+      83790,
+      83791,
+      83792,
+      83793,
+      83794,
+      83854,
+      83861,
+      83795,
+      83796,
+      83797,
+      83831,
+      83798,
+      83799,
+      83856,
+      83800,
+      83801,
+      83819,
+      83802,
+      83850,
+      83803,
+      83804,
+      83805,
+      83806,
+      83807,
+      83808,
+      83809,
+      83810,
+      83811,
+      83812,
+      83813,
+      83815,
+      83817,
+      83822,
+      83824,
+      83846,
+      83825,
+      83829,
+      83830,
+      65238,
+      83834,
+      83849,
+      83859,
+      83835,
+      83836,
+      83837,
+      83839,
+      83840,
+      83841,
+      83842,
+      83843,
+      83844,
+      83847,
+      83848,
+      83851,
+      83852,
+      83853,
+      83855,
+      83857,
+      83858,
+      83860,
+      83862,
+      83814,
+      83818,
+      83823,
+      83826,
+      83827,
+      83828,
+      83832,
+      83833,
+      83816,
+      85342,
+      83838,
+      83845,
+      223073,
+      265365,
+      16654
+     ],
+     "parent_id": 673
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": false,
+   "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/8332467/ai_opt_out"
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8138044",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 3522152,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "metadata": null,
+   "id": 8138044,
+   "updated_at": "2026-12-15T17:31:45-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, AI Sales",
+   "company_name": "Stripe",
+   "first_published": "2026-09-18T13:27:51-04:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;div class=&quot;JobPostPage-content ⚙ ⚙1opjj73&quot;&gt;\n&lt;h3 id=&quot;about-stripe&quot;&gt;About Stripe&lt;/h3&gt;\n&lt;p&gt;Stripe is a financial infrastructure platform for businesses. Millions of companies - from the world’s largest enterprises to the most ambitious startups - use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone&#39;s reach while doing the most important work of your career.&lt;/p&gt;\n&lt;h3 id=&quot;about-the-team&quot;&gt;About the team&lt;/h3&gt;\n&lt;p&gt;The AI team is focused on one of Stripe’s most strategic growth areas: enabling the monetization and scaling of AI-native and AI-enabled businesses. We’re in a unique position – partnering with the world’s most ambitious AI companies (the likes of OpenAI, Anthropic, NVIDIA, etc) building on the frontier of artificial intelligence -- across infrastructure, foundation models, agents, and applications -- to help them grow and commercialize globally using Stripe’s full financial stack.&lt;/p&gt;\n&lt;p&gt;As part of Stripe’s GTM / Sales organization, this team works closely with Product, Engineering, and Marketing to shape Stripe’s AI GTM strategy and ensure that the world’s leading AI companies -- from early-stage innovators to the largest public players -- choose Stripe as their monetization platform.&lt;/p&gt;\n&lt;h3 id=&quot;what-youll-do&quot;&gt;What you’ll do&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;Work with existing Stripe customers in the AI Industry to develop and execute long-term sales strategies to expand Stripe’s revenue&lt;/li&gt;\n&lt;li&gt;Own the full sales cycle, from business case development, to deal structuring and negotiating, to close&lt;/li&gt;\n&lt;li&gt;Develop account plans and cross sell into your list of strategic AI customers, driving growth through expansion and new revenue streams&amp;nbsp;&lt;/li&gt;\n&lt;li&gt;Drive deal strategy and commercial negotiations for large, complex renewals&lt;/li&gt;\n&lt;li&gt;Develop relationships with executive stakeholders within your book of business, deeply understanding problems they are solving and helping drive to solutions&lt;/li&gt;\n&lt;li&gt;Be responsible for account mapping and coordinating effective meetings with the appropriate external stakeholders expanding the customer relationship&lt;/li&gt;\n&lt;li&gt;Lead and contribute to team projects to develop and refine our sales process and help shape the Stripe sales culture&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h3 id=&quot;minimum-requirements&quot;&gt;Minimum requirements&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;* 8+ years of sales experience, preferably selling a technical product, with a track record of top performance&lt;br&gt;\n&lt;ul&gt;\n&lt;li&gt;4+ years leading complex sales cycles with Enterprise organizations required&lt;/li&gt;\n&lt;li&gt;Ability to understand technical requirements and craft solutions across multiple products&lt;/li&gt;\n&lt;li&gt;Ability to develop and execute account plans spanning multiple business units across complex organizations&lt;/li&gt;\n&lt;li&gt;A knack for working well with a wide range of people, both internally and externally&lt;/li&gt;\n&lt;li&gt;Strong presentation skills, particularly for in-person meetings with multiple stakeholders&lt;/li&gt;\n&lt;li&gt;Proven ability to lead complex negotiations involving bespoke commercial agreements&lt;/li&gt;\n&lt;li&gt;Superior verbal and written communication skills&lt;/li&gt;\n&lt;li&gt;Ability to operate in a highly ambiguous and fast-paced environment&lt;/li&gt;\n&lt;li&gt;Strong interest in technology and a deep understanding of the space&lt;/li&gt;\n&lt;/ul&gt;\n&lt;/li&gt;\n&lt;/ul&gt;\n&lt;/div&gt;",
+   "departments": [
+    {
+     "id": 380786,
+     "name": "1654 Account Executives (AI)",
+     "child_ids": [],
+     "parent_id": 297997
+    }
+   ],
+   "offices": [
+    {
+     "id": 65234,
+     "name": "US",
+     "location": null,
+     "child_ids": [
+      89623,
+      249942,
+      249943,
+      230657,
+      433358,
+      61413,
+      80440,
+      344486,
+      83778,
+      61414,
+      83767,
+      83768,
+      83776,
+      83769,
+      83770,
+      83771,
+      83772,
+      83773,
+      83774,
+      89624,
+      83789,
+      83775,
+      83777,
+      83779,
+      83780,
+      83820,
+      83781,
+      83782,
+      83783,
+      83784,
+      83785,
+      83786,
+      83787,
+      83821,
+      83788,
+      83790,
+      83791,
+      83792,
+      83793,
+      83794,
+      83854,
+      83861,
+      83795,
+      83796,
+      83797,
+      83831,
+      83798,
+      83799,
+      83856,
+      83800,
+      83801,
+      83819,
+      83802,
+      83850,
+      83803,
+      83804,
+      83805,
+      83806,
+      83807,
+      83808,
+      83809,
+      83810,
+      83811,
+      83812,
+      83813,
+      83815,
+      83817,
+      83822,
+      83824,
+      83846,
+      83825,
+      83829,
+      83830,
+      65238,
+      83834,
+      83849,
+      83859,
+      83835,
+      83836,
+      83837,
+      83839,
+      83840,
+      83841,
+      83842,
+      83843,
+      83844,
+      83847,
+      83848,
+      83851,
+      83852,
+      83853,
+      83855,
+      83857,
+      83858,
+      83860,
+      83862,
+      83814,
+      83818,
+      83823,
+      83826,
+      83827,
+      83828,
+      83832,
+      83833,
+      83816,
+      85342,
+      83838,
+      83845,
+      223073,
+      265365,
+      16654
+     ],
+     "parent_id": 673
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": false,
+   "ai_opt_out_request_url": "http://app.greenhouse.io/ai_opt_out_request/job_post/8138044/ai_opt_out"
+  }
+ ],
+ "meta": {
+  "total": 6
+ }
+}

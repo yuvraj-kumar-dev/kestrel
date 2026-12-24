@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jobpilot.models import JobPosting, Stage
@@ -49,7 +49,7 @@ _CONTENT_COLS = (
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _content(job: JobPosting) -> dict:
@@ -67,7 +67,7 @@ def _content(job: JobPosting) -> dict:
         "apply_url": job.apply_url,
         "apply_method": job.apply_method.value,
         # normalize to UTC so string ordering in SQL is chronological
-        "posted_at": job.posted_at.astimezone(timezone.utc).isoformat() if job.posted_at else None,
+        "posted_at": job.posted_at.astimezone(UTC).isoformat() if job.posted_at else None,
         "fingerprint": job.fingerprint,
         "raw": json.dumps(job.raw, ensure_ascii=False),
     }

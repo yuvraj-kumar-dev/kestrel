@@ -21,7 +21,8 @@ LEVER = [{
     "workplaceType": "hybrid", "descriptionPlain": "Intro",
     "lists": [{"text": "Requirements", "content": "<li>dbt</li>"}], "additionalPlain": "Benefits",
     "hostedUrl": "https://jobs.lever.co/acme/abc", "applyUrl": "https://jobs.lever.co/acme/abc/apply",
-    "createdAt": 1764590400000, "salaryRange": {"min": 90000, "max": 120000, "currency": "GBP", "interval": "per-year-salary"},
+    "createdAt": 1764590400000,
+    "salaryRange": {"min": 90000, "max": 120000, "currency": "GBP", "interval": "per-year-salary"},
 }]
 
 ASHBY = {"jobs": [

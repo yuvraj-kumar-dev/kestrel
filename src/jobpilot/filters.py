@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from jobpilot.models import FilterResult, JobPosting, Preferences
 
@@ -13,7 +13,7 @@ def _has_term(text: str, term: str) -> bool:
 
 
 def apply_filters(job: JobPosting, prefs: Preferences, now: datetime | None = None) -> FilterResult:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     reasons: list[str] = []
 
     blocked = {b.lower() for b in prefs.company_blocklist}

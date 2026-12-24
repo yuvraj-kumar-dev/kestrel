@@ -1,10 +1,10 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from jobpilot.filters import apply_filters
 from jobpilot.models import JobPosting, Preferences, Stage
 from jobpilot.store import Store
 
-NOW = datetime(2026, 12, 24, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 24, tzinfo=UTC)
 
 
 def job(**kw) -> JobPosting:

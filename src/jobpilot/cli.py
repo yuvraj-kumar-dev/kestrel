@@ -28,7 +28,7 @@ def _open() -> tuple[Workspace, Store]:
         ws = load_workspace()
     except NotInitialized as exc:
         console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     return ws, Store(ws.db_path)
 
 
@@ -63,7 +63,7 @@ def watch_add(refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe
             parse_board_ref(ref)
         except ValueError as exc:
             console.print(f"[red]{exc}[/red]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
         if ref not in current:
             current.append(ref)
     ws.config.setdefault("sources", {})["watchlist"] = current
@@ -141,7 +141,7 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
     r = store.get(ref)
     if not r:
         console.print("[red]No such job.[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     console.print(f"[bold]{r['title']}[/bold] at [bold]{r['company']}[/bold]  (#{r['num']}, {r['id']})")
     console.print(f"Location: {r['location']}{' (remote)' if r['remote'] else ''}   Type: {r['employment_type']}")
     if r["compensation"]:
