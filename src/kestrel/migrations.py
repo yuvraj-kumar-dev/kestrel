@@ -177,6 +177,16 @@ def _v9_company_resolver(db: sqlite3.Connection):
     """)
 
 
+def _v10_signals(db: sqlite3.Connection):
+    """Ghost-job and freshness signals (1.5-14)."""
+    _script(db, """
+    ALTER TABLE jobs ADD COLUMN signals_json TEXT;
+    ALTER TABLE jobs ADD COLUMN legitimacy TEXT;
+    ALTER TABLE board_health ADD COLUMN peak_job_count INTEGER;
+    UPDATE board_health SET peak_job_count = max(coalesce(job_count, 0), coalesce(prev_job_count, 0))
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -187,6 +197,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v7_injection_flags,
     _v8_board_health,
     _v9_company_resolver,
+    _v10_signals,
 ]
 
 LATEST = len(MIGRATIONS)

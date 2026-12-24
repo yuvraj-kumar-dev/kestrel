@@ -50,8 +50,8 @@ By hand:
 | `discover [-b board]` | Fetch (with retries), sanitize, parse eligibility, dedupe, track closures, filter; fetches full descriptions for shortlisted jobs on boards whose lists omit them (SmartRecruiters) |
 | `filter [--all]` | Re-run filters (`--all` after editing preferences) |
 | `enrich [--force]` | Re-run eligibility parsing on stored jobs |
-| `jobs [-s stage] [-c company] [-q text] [--include-closed]` | List jobs (`-s all` for every stage) |
-| `show <#>` | Full job detail, parsed fields and sanitizer flags |
+| `jobs [-s stage] [-c company] [-q text] [--include-closed]` | List jobs (`-s all` for every stage), with a legitimacy column |
+| `show <#>` | Full job detail, parsed fields, legitimacy reasons and sanitizer flags |
 | `stats` | Stage counts (open/closed), filter reasons, alerts |
 | `doctor` | Config, profile, database and board health checks |
 
@@ -62,6 +62,16 @@ Set them in the `preferences` block of `data/profile/master.yaml`. Unknown keys 
 ### How dedupe works
 
 A role's fingerprint is its normalized company and title. The same role in an overlapping place is a **duplicate**. In another city, it is a **sibling** (kept and linked; set `dedupe.other_city: drop` in `kestrel.yaml` to drop it instead). A closed role that reappears under a new ID is a **repost**. A role you already submitted is flagged **already applied**.
+
+### Ghost-job signals
+
+Every job gets a **legitimacy** of high, medium or low, worked out from what kestrel has observed, not guessed from the text:
+
+- **Low:** listed 180+ days, reposted twice or more, or a talent-pool / general-application posting, not a real opening.
+- **Medium:** listed 60+ days, reposted once, closed and reopened twice or more, description changed 3+ times, or the company's board has shrunk to half its peak.
+- Three medium signals together make it low.
+
+Age comes from the ATS publish date where it is trustworthy (Greenhouse `updated_at` is not), otherwise from when kestrel first saw the job. Legitimacy does not filter anything yet; Stage 2 scoring uses it. `kestrel show <#>` lists the reasons.
 
 Personal data (`data/`, `kestrel.yaml`) is gitignored.
 

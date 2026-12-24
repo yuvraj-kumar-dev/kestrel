@@ -82,6 +82,8 @@ class Store:
             # locations, so rows must be enriched first.
             self.reenrich()
             self.relink()
+        if self.migrated_from < 10 <= self.version:
+            self.update_signals()
 
     def close(self):
         self.db.close()
@@ -309,12 +311,13 @@ class Store:
         with self.db:
             if error is None:
                 self.db.execute(
-                    "INSERT INTO board_health (source, slug, last_attempt, last_ok, consecutive_failures, job_count)"
-                    " VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT(source, slug) DO UPDATE SET"
+                    "INSERT INTO board_health (source, slug, last_attempt, last_ok, consecutive_failures, job_count,"
+                    " peak_job_count) VALUES (?, ?, ?, ?, 0, ?, ?) ON CONFLICT(source, slug) DO UPDATE SET"
                     " last_attempt = excluded.last_attempt, last_ok = excluded.last_ok,"
                     " consecutive_failures = 0, last_error = NULL,"
-                    " prev_job_count = board_health.job_count, job_count = excluded.job_count",
-                    (source, slug, now, now, job_count),
+                    " prev_job_count = board_health.job_count, job_count = excluded.job_count,"
+                    " peak_job_count = max(coalesce(board_health.peak_job_count, 0), excluded.job_count)",
+                    (source, slug, now, now, job_count, job_count),
                 )
             else:
                 self.db.execute(
@@ -324,6 +327,26 @@ class Store:
                     " consecutive_failures = board_health.consecutive_failures + 1",
                     (source, slug, now, error),
                 )
+
+    def update_signals(self, now=None) -> dict[str, int]:
+        """Recompute ghost-job signals and legitimacy for every job. Returns counts per level."""
+        from kestrel.signals import compute
+
+        changes = dict(self.db.execute(
+            "SELECT job_id, count(*) FROM events WHERE kind = 'jd_changed' GROUP BY job_id").fetchall())
+        boards = {(r["source"], r["slug"]): dict(r) for r in self.db.execute("SELECT * FROM board_health")}
+        rows = self.db.execute(
+            "SELECT id, source, company_slug, title, first_seen, posted_at, posted_at_source, is_open, closed_at,"
+            " reopened_count, repost_count FROM jobs").fetchall()
+        counts: dict[str, int] = {}
+        updates = []
+        for r in rows:
+            s = compute(dict(r), changes.get(r["id"], 0), boards.get((r["source"], r["company_slug"])), now)
+            counts[s.legitimacy] = counts.get(s.legitimacy, 0) + 1
+            updates.append((json.dumps(s.to_dict()), s.legitimacy, r["id"]))
+        with self.db:
+            self.db.executemany("UPDATE jobs SET signals_json = ?, legitimacy = ? WHERE id = ?", updates)
+        return counts
 
     def board_health(self) -> list[dict]:
         """Every board with a status: ok | failing (3+ failures in a row) | erroring | emptied."""

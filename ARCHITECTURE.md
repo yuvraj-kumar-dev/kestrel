@@ -193,7 +193,7 @@ data/          (gitignored) profile/, drafts/, evidence/, kestrel.db
 | Phase | Scope | Exit test |
 |---|---|---|
 | **1. Core + discovery** ✅ | Models, SQLite, Greenhouse, Lever, and Ashby sources, filters, CLI | Returns 200+ normalized jobs from a 20-company watchlist |
-| **1.5 Harden** (in progress) | See [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md) Part 4. P0 done: migrations and event history, liveness, reposts, strict preferences, profile validation, deterministic eligibility parsing, role dedupe, sanitizer, HTTP retries and board health | P0 ✅. 1.5-11 company resolver ✅, 1.5-12 SmartRecruiters/Recruitee/Workable/Personio ✅, 1.5-13 apply-URL resolver ✅. Remaining for exit: CI green on Windows and Linux (needs a remote). Then P1/P2 |
+| **1.5 Harden** (in progress) | See [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md) Part 4. P0 done: migrations and event history, liveness, reposts, strict preferences, profile validation, deterministic eligibility parsing, role dedupe, sanitizer, HTTP retries and board health | P0 ✅. 1.5-11 company resolver ✅, 1.5-12 SmartRecruiters/Recruitee/Workable/Personio ✅, 1.5-13 apply-URL resolver ✅, CI green on Windows and Linux ✅ (exit criteria met). P1: 1.5-14 ghost-job signals ✅; 1.5-15 export next, then P2 |
 | **2. Score + draft** | Redesigned in STAGE2_READINESS.md Part 5: evidence-matrix scoring with a deterministic aggregate, fail-closed verifier, onboarding from a CV, evals | See Part 5 exit criteria |
 | **3. Review + apply** | Review UI, approval hashing, Greenhouse submitter in dry-run, then assisted | 5 real applications submitted end to end |
 | **4. MCP + agents** | MCP server, skills for Claude Code and Codex | Claude Code runs the full loop, with approval in the UI |

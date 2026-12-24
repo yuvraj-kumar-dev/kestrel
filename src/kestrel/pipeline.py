@@ -50,6 +50,7 @@ def discover(ws: Workspace, store: Store, boards: list[str] | None = None) -> Di
         source, slug = parse_board_ref(ref)
         seen = {j.id for j in report.jobs if j.source == source.name and j.company_slug == slug}
         result.closed += store.close_missing(source.name, slug, seen)
+    store.update_signals()
     return result
 
 

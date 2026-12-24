@@ -271,15 +271,19 @@ def jobs(
     stages = None if "all" in stage else stage
     rows = store.query(stages=stages, company=company, search=search, limit=limit, open_only=not include_closed)
     table = Table(show_lines=False)
-    for col in ("#", "Company", "Title", "Location", "Posted", "Apply via", "Stage"):
+    for col in ("#", "Company", "Title", "Location", "Posted", "Legit", "Apply via", "Stage"):
         table.add_column(col, overflow="fold")
     for r in rows:
         table.add_row(str(r["num"]), r["company"], r["title"],
                       (r["location"] or "") + (" [remote]" if r["remote"] else ""),
-                      (r["posted_at"] or "")[:10], r["apply_method"], r["stage"])
+                      (r["posted_at"] or "")[:10], _LEGIT_STYLE.get(r["legitimacy"], ""), r["apply_method"],
+                      r["stage"])
     console.print(table)
     console.print(f"{len(rows)} shown")
     store.close()
+
+
+_LEGIT_STYLE = {"high": "high", "medium": "[yellow]medium[/yellow]", "low": "[red]low[/red]"}
 
 
 @app.command()
@@ -306,6 +310,12 @@ def show(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`, or full
         console.print(f"[yellow]Repost[/yellow] #{r['repost_count']} of {r['repost_of']}")
     if r["already_applied"]:
         console.print("[yellow]You already applied to this role under another listing.[/yellow]")
+    if r["signals_json"]:
+        sig = json.loads(r["signals_json"])
+        listed = (f"listed {sig['days_listed']} days (from {sig['days_listed_from']})"
+                  if sig["days_listed"] is not None else "listing age unknown")
+        console.print(f"Legitimacy: {_LEGIT_STYLE[sig['legitimacy']]}; {listed}"
+                      + "".join(f"; {x}" for x in sig["reasons"] if not x.startswith("listed ")))
     reasons = json.loads(r["filter_reasons"])
     if reasons:
         console.print(f"Filter notes: {'; '.join(reasons)}")
