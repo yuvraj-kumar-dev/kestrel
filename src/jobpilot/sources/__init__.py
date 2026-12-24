@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from jobpilot.http import RetryingClient
 from jobpilot.models import JobPosting
 from jobpilot.sources.ashby import AshbySource
 from jobpilot.sources.base import BoardNotFound, Source
@@ -39,10 +40,12 @@ class FetchReport:
     errors: dict[str, str] = field(default_factory=dict)
 
 
-def fetch_watchlist(refs: list[str], client: httpx.Client | None = None, workers: int = 8) -> FetchReport:
+def fetch_watchlist(refs: list[str], client: httpx.Client | RetryingClient | None = None,
+                    workers: int = 8) -> FetchReport:
+    """Fetch boards concurrently (at most 4 requests per host at a time, with retries)."""
     report = FetchReport()
-    own_client = client is None
-    client = client or httpx.Client(timeout=30, follow_redirects=True)
+    own_client = not isinstance(client, RetryingClient)
+    client = client if isinstance(client, RetryingClient) else RetryingClient(client)
 
     def one(ref: str):
         source, slug = parse_board_ref(ref)

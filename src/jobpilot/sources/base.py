@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-import httpx
-
+from jobpilot.http import RetryingClient
 from jobpilot.models import JobPosting
-
-USER_AGENT = "jobpilot/0.1 (personal job search tool)"
 
 
 class BoardNotFound(Exception):
@@ -24,8 +21,8 @@ class Source(ABC):
     @abstractmethod
     def parse(self, slug: str, payload) -> list[JobPosting]: ...
 
-    def fetch_board(self, client: httpx.Client, slug: str) -> list[JobPosting]:
-        resp = client.get(self.board_url(slug), headers={"User-Agent": USER_AGENT})
+    def fetch_board(self, client: RetryingClient, slug: str) -> list[JobPosting]:
+        resp = client.get(self.board_url(slug))
         if resp.status_code == 404:
             raise BoardNotFound(f"{self.name}:{slug}")
         resp.raise_for_status()

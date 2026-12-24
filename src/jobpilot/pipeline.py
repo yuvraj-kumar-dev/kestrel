@@ -27,6 +27,16 @@ def discover(ws: Workspace, store: Store, boards: list[str] | None = None) -> Di
     counts = store.upsert(report.jobs)
     result = DiscoverResult(per_board=report.per_board, errors=report.errors, **counts)
 
+    for ref, n in report.per_board.items():
+        source, slug = parse_board_ref(ref)
+        store.record_board(source.name, slug, job_count=n)
+    for ref, err in report.errors.items():
+        try:
+            source, slug = parse_board_ref(ref)
+        except ValueError:
+            continue
+        store.record_board(source.name, slug, error=err)
+
     for ref in report.per_board:
         if name := board_name(ref):
             source, slug = parse_board_ref(ref)

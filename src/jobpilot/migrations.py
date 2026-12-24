@@ -151,6 +151,23 @@ def _v7_injection_flags(db: sqlite3.Connection):
     _script(db, "ALTER TABLE jobs ADD COLUMN injection_flags TEXT NOT NULL DEFAULT '[]'")
 
 
+def _v8_board_health(db: sqlite3.Connection):
+    """Per-board fetch health (1.5-10)."""
+    _script(db, """
+    CREATE TABLE board_health (
+        source               TEXT NOT NULL,
+        slug                 TEXT NOT NULL,
+        last_attempt         TEXT NOT NULL,
+        last_ok              TEXT,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0,
+        last_error           TEXT,
+        job_count            INTEGER,
+        prev_job_count       INTEGER,
+        PRIMARY KEY (source, slug)
+    )
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -159,6 +176,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v5_enrichment,
     _v6_dedupe,
     _v7_injection_flags,
+    _v8_board_health,
 ]
 
 LATEST = len(MIGRATIONS)

@@ -225,6 +225,54 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
 
 
 @app.command()
+def doctor():
+    """Check config, profile, database and board health."""
+    ws, store = _open()
+    problems = 0
+
+    def line(ok: bool, text: str, warn: bool = False):
+        nonlocal problems
+        tag = "[green]ok[/green]  " if ok else ("[yellow]warn[/yellow]" if warn else "[red]fail[/red]")
+        problems += 0 if ok or warn else 1
+        console.print(f"{tag}  {text}")
+
+    line(True, f"config {ws.root / 'jobpilot.yaml'}")
+    bad_refs = []
+    for ref in ws.watchlist:
+        try:
+            parse_board_ref(ref)
+        except ValueError:
+            bad_refs.append(ref)
+    line(not bad_refs, f"watchlist: {len(ws.watchlist)} boards" + (f", invalid: {bad_refs}" if bad_refs else ""))
+    try:
+        ws.preferences()
+        line(True, "preferences valid")
+    except ProfileError as exc:
+        line(False, str(exc))
+    report = validate_profile(ws.load_profile())
+    line(report.ok, "profile complete" if report.ok else
+         f"profile has {len(report.errors)} error(s); run `jobpilot profile validate`", warn=True)
+    line(True, f"database {ws.db_path} (schema v{store.version})")
+
+    health = store.board_health()
+    watched = {parse_board_ref(r)[1] for r in ws.watchlist if r not in bad_refs}
+    for h in health:
+        if h["slug"] not in watched:
+            continue
+        ok = h["status"] == "ok"
+        detail = (f"{h['job_count']} jobs, last ok {(h['last_ok'] or 'never')[:16]}" if ok else
+                  f"{h['status']}: {h['consecutive_failures']} failure(s) in a row, {h['last_error'] or ''}"
+                  if h["status"] != "emptied" else f"emptied: was {h['prev_job_count']} jobs, now 0")
+        line(ok, f"board {h['source']}:{h['slug']}: {detail}", warn=h["status"] in ("erroring", "emptied"))
+    never = watched - {h["slug"] for h in health}
+    if never:
+        line(False, f"never fetched: {', '.join(sorted(never))} (run `jobpilot discover`)", warn=True)
+    console.print("\nAll checks passed." if not problems else f"\n{problems} problem(s).")
+    store.close()
+    raise typer.Exit(1 if problems else 0)
+
+
+@app.command()
 def stats():
     """Counts by stage, and the most common reasons jobs were filtered out."""
     _, store = _open()

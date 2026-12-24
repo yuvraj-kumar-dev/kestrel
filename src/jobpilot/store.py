@@ -296,6 +296,46 @@ class Store:
                 earlier.append(r)
         return counts
 
+    FAILING_AFTER = 3
+
+    def record_board(self, source: str, slug: str, job_count: int | None = None, error: str | None = None):
+        """Record one fetch attempt. job_count on success, error on failure."""
+        now = _now()
+        with self.db:
+            if error is None:
+                self.db.execute(
+                    "INSERT INTO board_health (source, slug, last_attempt, last_ok, consecutive_failures, job_count)"
+                    " VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT(source, slug) DO UPDATE SET"
+                    " last_attempt = excluded.last_attempt, last_ok = excluded.last_ok,"
+                    " consecutive_failures = 0, last_error = NULL,"
+                    " prev_job_count = board_health.job_count, job_count = excluded.job_count",
+                    (source, slug, now, now, job_count),
+                )
+            else:
+                self.db.execute(
+                    "INSERT INTO board_health (source, slug, last_attempt, consecutive_failures, last_error)"
+                    " VALUES (?, ?, ?, 1, ?) ON CONFLICT(source, slug) DO UPDATE SET"
+                    " last_attempt = excluded.last_attempt, last_error = excluded.last_error,"
+                    " consecutive_failures = board_health.consecutive_failures + 1",
+                    (source, slug, now, error),
+                )
+
+    def board_health(self) -> list[dict]:
+        """Every board with a status: ok | failing (3+ failures in a row) | erroring | emptied."""
+        out = []
+        for r in self.db.execute("SELECT * FROM board_health ORDER BY source, slug").fetchall():
+            d = dict(r)
+            if d["consecutive_failures"] >= self.FAILING_AFTER:
+                d["status"] = "failing"
+            elif d["consecutive_failures"]:
+                d["status"] = "erroring"
+            elif d["job_count"] == 0 and (d["prev_job_count"] or 0) > 0:
+                d["status"] = "emptied"
+            else:
+                d["status"] = "ok"
+            out.append(d)
+        return out
+
     def set_company_name(self, source: str, slug: str, name: str, name_source: str):
         with self.db:
             self.db.execute(
