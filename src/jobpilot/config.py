@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from pydantic import ValidationError
 
 from jobpilot.models import Preferences
 
@@ -78,13 +79,22 @@ certifications: []
 preferences:
   title_include: []           # e.g. [data engineer, analytics engineer, data platform]
   title_exclude: [intern, junior]
-  locations: []               # e.g. [New York, San Francisco, London]
+  locations: []               # cities you can work in on-site/hybrid, e.g. [New York, London]
+  home_country: null          # ISO-2 code, e.g. US
   remote_ok: true
   remote_only: false
+  remote_regions: []          # where you can work remotely from, e.g. [US] or [EU, GB]
   max_age_days: 30
   company_blocklist: []
   description_exclude: []     # e.g. ["security clearance required"]
-  salary_floor: null          # used by scoring in phase 2
+  salary_floor: null          # annual minimum, e.g. 150000
+  salary_currency: USD
+  salary_unknown_policy: pass # pass | fail: what to do when a posting states no pay
+  needs_sponsorship: false    # true drops postings that say they cannot sponsor
+  exclude_clearance: true     # drop postings that require a security clearance
+  seniority_min: null         # intern|junior|mid|senior|lead|staff|manager|principal|director|vp
+  seniority_max: null
+  max_per_company_per_week: null
 
 answer_bank:
   # Reusable answers to common application questions.
@@ -129,8 +139,25 @@ class Workspace:
 
     def preferences(self) -> Preferences:
         raw = self.load_profile().get("preferences") or {}
-        known = {k: v for k, v in raw.items() if k in Preferences.model_fields and v is not None}
-        return Preferences(**known)
+        try:
+            return Preferences(**{k: v for k, v in raw.items() if v is not None})
+        except ValidationError as exc:
+            raise ProfileError(f"{self.profile_path} preferences: " + _describe(exc)) from None
+
+
+class ProfileError(Exception):
+    """master.yaml is invalid. The message names every bad key."""
+
+
+def _describe(exc: ValidationError) -> str:
+    parts = []
+    for err in exc.errors():
+        key = ".".join(str(p) for p in err["loc"])
+        if err["type"] == "extra_forbidden":
+            parts.append(f"unknown key '{key}' (typo?)")
+        else:
+            parts.append(f"'{key}': {err['msg']}")
+    return "; ".join(parts)
 
 
 class NotInitialized(Exception):

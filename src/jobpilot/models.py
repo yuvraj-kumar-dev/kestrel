@@ -6,8 +6,9 @@ import hashlib
 import re
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Stage(StrEnum):
@@ -65,17 +66,50 @@ class JobPosting(BaseModel):
         return hashlib.sha1(key.encode()).hexdigest()[:16]
 
 
+Seniority = Literal["intern", "junior", "mid", "senior", "lead", "staff", "manager",
+                    "principal", "director", "vp"]
+
+# One ordinal scale across IC and management tracks, used for seniority bands.
+SENIORITY_RANK: dict[str, int] = {
+    "intern": 0, "junior": 1, "mid": 2, "senior": 3, "lead": 4, "staff": 4, "manager": 4,
+    "principal": 5, "director": 5, "vp": 6,
+}
+
+
 class Preferences(BaseModel):
-    """Hard-filter rules, read from the `preferences` block of master.yaml."""
+    """Hard-filter rules, read from the `preferences` block of master.yaml.
+    Unknown keys are an error, so a typo can never silently disable a filter."""
+
+    model_config = ConfigDict(extra="forbid")
 
     title_include: list[str] = Field(default_factory=list)
     title_exclude: list[str] = Field(default_factory=list)
     locations: list[str] = Field(default_factory=list)
+    home_country: str | None = None  # ISO-2, e.g. US, GB, IN
     remote_ok: bool = True
     remote_only: bool = False
+    remote_regions: list[str] = Field(default_factory=list)  # regions you can work remotely from: [US, EU, ...]
     max_age_days: int | None = 30
     company_blocklist: list[str] = Field(default_factory=list)
     description_exclude: list[str] = Field(default_factory=list)
+    salary_floor: int | None = None  # annual, in salary_currency
+    salary_currency: str = "USD"
+    salary_unknown_policy: Literal["pass", "fail"] = "pass"
+    needs_sponsorship: bool = False
+    exclude_clearance: bool = True
+    seniority_min: Seniority | None = None
+    seniority_max: Seniority | None = None
+    max_per_company_per_week: int | None = None
+
+    @field_validator("home_country", "salary_currency")
+    @classmethod
+    def _upper(cls, v):
+        return v.upper() if isinstance(v, str) else v
+
+    @field_validator("remote_regions")
+    @classmethod
+    def _upper_list(cls, v):
+        return [x.upper() for x in v]
 
 
 class FilterResult(BaseModel):

@@ -11,7 +11,7 @@ from rich.console import Console
 from rich.table import Table
 
 from jobpilot import pipeline
-from jobpilot.config import NotInitialized, Workspace, init_workspace, load_workspace
+from jobpilot.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
 from jobpilot.models import Stage
 from jobpilot.sources import parse_board_ref
 from jobpilot.store import Store
@@ -21,6 +21,14 @@ app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every
 watch_app = typer.Typer(help="Manage the company watchlist.", no_args_is_help=True)
 app.add_typer(watch_app, name="watch")
 console = Console()
+
+
+def _prefs_or_exit(ws: Workspace):
+    try:
+        return ws.preferences()
+    except ProfileError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
 
 
 def _open() -> tuple[Workspace, Store]:
@@ -88,6 +96,8 @@ def discover(
 ):
     """Fetch jobs from the watchlist, store them, then apply hard filters."""
     ws, store = _open()
+    if not no_filter:
+        _prefs_or_exit(ws)
     with console.status("Fetching boards..."):
         res = pipeline.discover(ws, store, board or None)
     for ref, n in sorted(res.per_board.items()):
@@ -105,6 +115,7 @@ def discover(
 def filter_cmd(all_: bool = typer.Option(False, "--all", help="Re-check jobs already sorted.")):
     """Apply hard filters from master.yaml preferences."""
     ws, store = _open()
+    _prefs_or_exit(ws)
     counts = pipeline.run_filters(ws, store, refilter=all_)
     console.print(f"{counts['shortlisted']} shortlisted, {counts['filtered_out']} filtered out")
     store.close()
