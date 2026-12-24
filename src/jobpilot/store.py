@@ -1,4 +1,4 @@
-"""SQLite persistence for jobs and their pipeline stage."""
+"""SQLite persistence for jobs, their pipeline stage and their history."""
 
 from __future__ import annotations
 
@@ -7,44 +7,13 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+from jobpilot.migrations import jd_hash, migrate
 from jobpilot.models import JobPosting, Stage
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS jobs (
-    num            INTEGER PRIMARY KEY AUTOINCREMENT,
-    id             TEXT NOT NULL UNIQUE,
-    source         TEXT NOT NULL,
-    company_slug   TEXT NOT NULL,
-    external_id    TEXT NOT NULL,
-    company        TEXT NOT NULL,
-    title          TEXT NOT NULL,
-    location       TEXT,
-    remote         INTEGER NOT NULL DEFAULT 0,
-    workplace_type TEXT,
-    department     TEXT,
-    employment_type TEXT,
-    description    TEXT,
-    compensation   TEXT,
-    url            TEXT,
-    apply_url      TEXT,
-    apply_method   TEXT,
-    posted_at      TEXT,
-    fingerprint    TEXT NOT NULL,
-    duplicate_of   TEXT,
-    stage          TEXT NOT NULL,
-    filter_reasons TEXT NOT NULL DEFAULT '[]',
-    first_seen     TEXT NOT NULL,
-    last_seen      TEXT NOT NULL,
-    raw            TEXT
-);
-CREATE INDEX IF NOT EXISTS jobs_stage ON jobs(stage);
-CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);
-CREATE INDEX IF NOT EXISTS jobs_board ON jobs(source, company_slug);
-"""
 
 _CONTENT_COLS = (
     "company", "title", "location", "remote", "workplace_type", "department", "employment_type",
     "description", "compensation", "url", "apply_url", "apply_method", "posted_at", "fingerprint", "raw",
+    "jd_hash",
 )
 
 
@@ -70,6 +39,7 @@ def _content(job: JobPosting) -> dict:
         "posted_at": job.posted_at.astimezone(UTC).isoformat() if job.posted_at else None,
         "fingerprint": job.fingerprint,
         "raw": json.dumps(job.raw, ensure_ascii=False),
+        "jd_hash": jd_hash(job.description),
     }
 
 
@@ -78,10 +48,29 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(SCHEMA)
+        self.migrated_from, self.version = migrate(self.db)
 
     def close(self):
         self.db.close()
+
+    # ---- events -------------------------------------------------------------
+
+    def _event(self, job_id: str | None, kind: str, from_stage: str | None = None,
+               to_stage: str | None = None, **detail):
+        self.db.execute(
+            "INSERT INTO events (job_id, at, kind, from_stage, to_stage, detail_json) VALUES (?, ?, ?, ?, ?, ?)",
+            (job_id, _now(), kind, from_stage, to_stage, json.dumps(detail, ensure_ascii=False)),
+        )
+
+    def events(self, job_id: str | None = None, kind: str | None = None) -> list[sqlite3.Row]:
+        sql, args = "SELECT * FROM events WHERE 1=1", []
+        if job_id:
+            sql += " AND job_id = ?"
+            args.append(job_id)
+        if kind:
+            sql += " AND kind = ?"
+            args.append(kind)
+        return self.db.execute(sql + " ORDER BY id", args).fetchall()
 
     # ---- writes -------------------------------------------------------------
 
@@ -92,63 +81,86 @@ class Store:
         with self.db:
             for job in jobs:
                 data = _content(job)
-                existing = self.db.execute("SELECT stage FROM jobs WHERE id = ?", (job.id,)).fetchone()
-                if existing:
-                    sets = ", ".join(f"{c} = :{c}" for c in _CONTENT_COLS)
-                    stage = Stage.DISCOVERED.value if existing["stage"] == Stage.CLOSED else existing["stage"]
-                    self.db.execute(
-                        f"UPDATE jobs SET {sets}, last_seen = :now, stage = :stage WHERE id = :id",
-                        {**data, "now": now, "stage": stage, "id": job.id},
-                    )
-                    counts["updated"] += 1
-                    continue
-
-                dup = self.db.execute(
-                    "SELECT id FROM jobs WHERE fingerprint = ? AND duplicate_of IS NULL AND id != ?",
-                    (job.fingerprint, job.id),
+                existing = self.db.execute(
+                    "SELECT stage, jd_hash, description FROM jobs WHERE id = ?", (job.id,)
                 ).fetchone()
-                stage, reasons = Stage.DISCOVERED.value, []
-                if dup:
-                    stage, reasons = Stage.FILTERED_OUT.value, [f"duplicate of {dup['id']}"]
-                    counts["duplicate"] += 1
+                if existing:
+                    self._update(job, data, existing, now)
+                    counts["updated"] += 1
                 else:
-                    counts["new"] += 1
-                cols = ["id", "source", "company_slug", "external_id", *_CONTENT_COLS,
-                        "duplicate_of", "stage", "filter_reasons", "first_seen", "last_seen"]
-                self.db.execute(
-                    f"INSERT INTO jobs ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)})",
-                    {
-                        **data,
-                        "id": job.id,
-                        "source": job.source,
-                        "company_slug": job.company_slug,
-                        "external_id": job.external_id,
-                        "duplicate_of": dup["id"] if dup else None,
-                        "stage": stage,
-                        "filter_reasons": json.dumps(reasons),
-                        "first_seen": now,
-                        "last_seen": now,
-                    },
-                )
+                    counts["duplicate" if self._insert(job, data, now) else "new"] += 1
         return counts
+
+    def _update(self, job: JobPosting, data: dict, existing: sqlite3.Row, now: str):
+        if existing["jd_hash"] and existing["jd_hash"] != data["jd_hash"]:
+            self.db.execute(
+                "INSERT INTO job_versions (job_id, replaced_at, jd_hash, description) VALUES (?, ?, ?, ?)",
+                (job.id, now, existing["jd_hash"], existing["description"]),
+            )
+            self._event(job.id, "jd_changed", old_hash=existing["jd_hash"], new_hash=data["jd_hash"])
+        stage = existing["stage"]
+        if stage == Stage.CLOSED:
+            stage = Stage.DISCOVERED.value
+            self._event(job.id, "stage", Stage.CLOSED.value, stage, reason="reappeared")
+        sets = ", ".join(f"{c} = :{c}" for c in _CONTENT_COLS)
+        self.db.execute(
+            f"UPDATE jobs SET {sets}, last_seen = :now, stage = :stage WHERE id = :id",
+            {**data, "now": now, "stage": stage, "id": job.id},
+        )
+
+    def _insert(self, job: JobPosting, data: dict, now: str) -> bool:
+        """Insert a new row. Returns True if it was recorded as a duplicate."""
+        dup = self.db.execute(
+            "SELECT id FROM jobs WHERE fingerprint = ? AND duplicate_of IS NULL AND id != ?",
+            (job.fingerprint, job.id),
+        ).fetchone()
+        stage, reasons = Stage.DISCOVERED.value, []
+        if dup:
+            stage, reasons = Stage.FILTERED_OUT.value, [f"duplicate of {dup['id']}"]
+        cols = ["id", "source", "company_slug", "external_id", *_CONTENT_COLS,
+                "duplicate_of", "stage", "filter_reasons", "first_seen", "last_seen"]
+        self.db.execute(
+            f"INSERT INTO jobs ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)})",
+            {
+                **data,
+                "id": job.id,
+                "source": job.source,
+                "company_slug": job.company_slug,
+                "external_id": job.external_id,
+                "duplicate_of": dup["id"] if dup else None,
+                "stage": stage,
+                "filter_reasons": json.dumps(reasons),
+                "first_seen": now,
+                "last_seen": now,
+            },
+        )
+        self._event(job.id, "discovered", None, stage, duplicate_of=dup["id"] if dup else None)
+        return bool(dup)
 
     def close_missing(self, source: str, company_slug: str, seen_ids: set[str]) -> int:
         """Mark jobs from a board that was fetched successfully but no longer lists them."""
         rows = self.db.execute(
-            "SELECT id FROM jobs WHERE source = ? AND company_slug = ? AND stage NOT IN (?, ?)",
+            "SELECT id, stage FROM jobs WHERE source = ? AND company_slug = ? AND stage NOT IN (?, ?)",
             (source, company_slug, Stage.CLOSED.value, Stage.SUBMITTED.value),
         ).fetchall()
-        gone = [r["id"] for r in rows if r["id"] not in seen_ids]
+        gone = [r for r in rows if r["id"] not in seen_ids]
         with self.db:
-            self.db.executemany("UPDATE jobs SET stage = ? WHERE id = ?", [(Stage.CLOSED.value, i) for i in gone])
+            for r in gone:
+                self.db.execute("UPDATE jobs SET stage = ? WHERE id = ?", (Stage.CLOSED.value, r["id"]))
+                self._event(r["id"], "stage", r["stage"], Stage.CLOSED.value, reason="no longer listed")
         return len(gone)
 
     def set_stage(self, job_id: str, stage: Stage, reasons: list[str] | None = None):
         with self.db:
+            row = self.db.execute("SELECT stage FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                raise KeyError(job_id)
             self.db.execute(
                 "UPDATE jobs SET stage = ?, filter_reasons = ? WHERE id = ?",
                 (stage.value, json.dumps(reasons or []), job_id),
             )
+            if row["stage"] != stage.value:
+                self._event(job_id, "stage", row["stage"], stage.value, reasons=reasons or [])
 
     # ---- reads --------------------------------------------------------------
 
@@ -157,6 +169,9 @@ class Store:
         if ref.isdigit():
             return self.db.execute("SELECT * FROM jobs WHERE num = ?", (int(ref),)).fetchone()
         return self.db.execute("SELECT * FROM jobs WHERE id = ?", (ref,)).fetchone()
+
+    def versions(self, job_id: str) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM job_versions WHERE job_id = ? ORDER BY id", (job_id,)).fetchall()
 
     def query(self, stages: list[str] | None = None, company: str | None = None,
               search: str | None = None, limit: int | None = 50) -> list[sqlite3.Row]:
