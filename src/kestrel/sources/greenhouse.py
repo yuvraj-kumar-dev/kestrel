@@ -19,6 +19,8 @@ def _location(j: dict) -> tuple[str, str]:
     """(location text, workplace type). Some boards (e.g. Cloudflare) put only the work mode in
     location.name ("Hybrid", "In-Office", "Distributed"); the cities are in `offices`."""
     name = ((j.get("location") or {}).get("name") or "").strip()
+    if name.lower() in ("n/a", "na", "tbd", "-"):
+        name = ""  # Stripe: location "N/A", the real one is in offices ("US")
     low = name.lower()
     mode = ("hybrid" if "hybrid" in low else "remote" if ("remote" in low or "distributed" in low)
             else "onsite" if ("office" in low or "site" in low) else "")

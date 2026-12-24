@@ -37,9 +37,26 @@ _PERIODS = [
     ("day", r"(/\s*day|per\s+day|daily)"),
     ("week", r"(/\s*w(ee)?k|per\s+week|weekly)"),
     ("month", r"(/\s*mo(nth)?|per\s+month|monthly|a\s+month)"),
-    ("year", r"(/\s*y(ea)?r|per\s+(year|annum)|annual(ly)?|a\s+year|yearly|p\.?a\.?\b|salary)"),
+    ("year", r"(/\s*y(ea)?r|per\s+(year|annum)|annual(ly)?|a\s+year|yearly|p\.?a\.?\b|\bLPA\b)"),
 ]
-_SALARY_CONTEXT = re.compile(r"salary|compensation|pay\b|pay range|base|ote|wage|range", re.I)
+# "salary" is context, not a period: "Salary: $10,500 per month" is monthly.
+
+# Currency after the number: "80.000 - 95.000 EUR", "60.000 €"
+_TRAILING = re.compile(
+    rf"(?<![\w$£€₹¥.,])(?P<anum>{_NUM})\s?(?P<ak>[kK]\b)?"
+    rf"(?:\s*(?:-|–|—|to)\s*(?P<bnum>{_NUM})\s?(?P<bk>[kK]\b)?)?"
+    r"\s?(?P<cur>€|£|\b(?:USD|CAD|GBP|EUR|AUD|SGD|CHF)\b)"
+    r"(?=(?P<tail>[^.\n]{0,40}))")
+# Indian pay: "12-18 LPA", "25 lakhs per annum", "1.2 crore"
+_INDIAN = re.compile(
+    r"(?<![\w.])(?:₹|INR|Rs\.?)?\s?(?P<anum>\d+(?:\.\d+)?)(?:\s*(?:-|–|to)\s*(?P<bnum>\d+(?:\.\d+)?))?\s*"
+    r"(?P<unit>LPA\b|lakhs?\b|lacs?\b|L\b|crores?\b|cr\b)"
+    r"(?=(?P<tail>[^.\n]{0,40}))", re.I)
+_INDIAN_UNIT = {"l": 100_000, "c": 10_000_000}
+# Currencies whose annual figures are never below this: an undated amount at or above it is a year.
+_ANNUAL_ONLY_ABOVE = {"USD": 30_000, "EUR": 30_000, "GBP": 25_000, "CAD": 30_000, "AUD": 30_000, "CHF": 30_000,
+                      "SGD": 30_000}
+_SALARY_CONTEXT = re.compile(r"salary|compensation|pay\b|pay range|base|ote|wage|range|ctc|stipend", re.I)
 
 
 class Compensation(BaseModel):
@@ -50,6 +67,9 @@ class Compensation(BaseModel):
     annual_min: float | None = None
     annual_max: float | None = None
     source: Literal["structured", "field", "description"] = "description"
+    # explicit: the text names the period; magnitude: no period, but the amount can only be a
+    # yearly figure; inferred: guessed. Filters do not reject on inferred pay.
+    period_source: Literal["structured", "explicit", "magnitude", "inferred"] = "inferred"
     raw: str = ""
     confidence: float = 0.0
 
@@ -96,6 +116,14 @@ def _build(lo: float, hi: float, currency: str | None, period: Period | None, so
            confidence: float) -> Compensation | None:
     if hi < lo:
         lo, hi = hi, lo
+    if source == "structured":
+        period_source = "structured"
+    elif period is not None:
+        period_source = "explicit"
+    elif currency in _ANNUAL_ONLY_ABOVE and lo >= _ANNUAL_ONLY_ABOVE[currency]:
+        period_source = "magnitude"
+    else:
+        period_source = "inferred"
     if period is None:
         period = "hour" if hi < 1000 else "year"
     factor = ANNUAL_FACTOR[period]
@@ -103,7 +131,13 @@ def _build(lo: float, hi: float, currency: str | None, period: Period | None, so
     if amax < 10_000 or amax > _MAX_ANNUAL.get(currency or "", 3_000_000):
         return None
     return Compensation(min=lo, max=hi, currency=currency, period=period, annual_min=amin, annual_max=amax,
-                        source=source, raw=raw.strip(), confidence=confidence)
+                        source=source, period_source=period_source, raw=raw.strip(), confidence=confidence)
+
+
+def _find_period(tail: str, amount: str, before: str) -> Period | None:
+    """The words right after the amount decide first ("$10,500 per month"), then the amount
+    itself ("$40/hr"), then the words before it ("hourly rate: $40")."""
+    return _period(tail[:25]) or _period(amount) or _period(before[-40:])
 
 
 def parse_comp_text(text: str, source: str = "description", country_hint: str | None = None,
@@ -125,13 +159,15 @@ def parse_comp_text(text: str, source: str = "description", country_hint: str | 
         if lo is None or hi is None:
             continue
         currency = _currency(m.group("acur"), tail, country_hint)
-        period = _period(m.group(0)) or _period(before[-40:])
+        period = _find_period(tail, m.group(0), before)
         amount_end = m.end("anum") if single else m.end("bnum")
         raw = text[m.start():amount_end + (1 if (m.group("bk") or (single and m.group("ak"))) else 0)]
         comp = _build(lo, hi, currency, period, source, raw,
                       0.85 if source == "field" else (0.5 if single else 0.7))
         if comp:
-            found.append(comp)
+            found.append((m.start(), m.end(), comp))
+    found += _other_formats(text or "", source, require_context, [(s, e) for s, e, _ in found])
+    found = [c for _, _, c in sorted(found, key=lambda x: x[0])]
     if not found:
         return None
     first = found[0]
@@ -143,6 +179,47 @@ def parse_comp_text(text: str, source: str = "description", country_hint: str | 
         "annual_min": min(c.annual_min for c in same), "annual_max": max(c.annual_max for c in same),
         "raw": "; ".join(c.raw for c in same)[:300],
     })
+
+
+def _other_formats(text: str, source: str, require_context: bool, taken: list[tuple[int, int]]):
+    """Trailing-currency and Indian (LPA, lakh, crore) amounts not already matched."""
+    out = []
+
+    def free(s, e):
+        return all(e <= ts or s >= te for ts, te in taken)
+
+    for m in _TRAILING.finditer(text):
+        if not free(m.start(), m.end()):
+            continue
+        before, tail = text[max(0, m.start() - 80):m.start()], m.group("tail") or ""
+        single = m.group("bnum") is None
+        if (single or require_context) and not _SALARY_CONTEXT.search(before + tail):
+            continue
+        k = m.group("ak") or m.group("bk")
+        lo = _to_number(m.group("anum"), k if (m.group("ak") or not single) else None)
+        hi = lo if single else _to_number(m.group("bnum"), k)
+        if lo is None or hi is None:
+            continue
+        cur = {"€": "EUR", "£": "GBP"}.get(m.group("cur"), m.group("cur"))
+        comp = _build(lo, hi, cur, _find_period(tail, m.group(0), before), source, m.group(0),
+                      0.85 if source == "field" else (0.5 if single else 0.7))
+        if comp:
+            out.append((m.start(), m.end(), comp))
+            taken.append((m.start(), m.end()))
+    for m in _INDIAN.finditer(text):
+        if not free(m.start(), m.end()):
+            continue
+        unit = m.group("unit").lower()
+        before = text[max(0, m.start() - 80):m.start()]
+        if unit != "lpa" and not _SALARY_CONTEXT.search(before + (m.group("tail") or "")):
+            continue  # "1 lakh users" is not pay
+        mult = _INDIAN_UNIT["c" if unit.startswith("c") else "l"]
+        lo = float(m.group("anum")) * mult
+        hi = float(m.group("bnum")) * mult if m.group("bnum") else lo
+        comp = _build(lo, hi, "INR", "year", source, m.group(0), 0.7 if m.group("bnum") else 0.6)
+        if comp:
+            out.append((m.start(), m.end(), comp))
+    return out
 
 
 def _ashby_structured(raw: dict) -> Compensation | None:

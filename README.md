@@ -44,13 +44,13 @@ By hand:
 |---|---|
 | `init [path]` | Create the config and profile template |
 | `profile validate` | Check master.yaml: schema, unique fact ids, evidence links, dates |
-| `watch list / add / remove` | Manage watched company boards (`ashby:openai=OpenAI` sets a display name) |
+| `watch list / add / remove` | Manage watched company boards (`ashby:openai=OpenAI` sets a display name). `add` probes each board once and warns when it is empty (`--no-check` to skip) |
 | `watch find / from-url / import` | Find boards from company names, careers links or a file |
 | `resolve <url...>` | Map any job link (search result, email, aggregator) to its ATS posting, apply method and stored job. Workday and Indeed links are assisted only; LinkedIn, Glassdoor and unknown sites are external (manual) |
 | `discover [-b board]` | Fetch (with retries), sanitize, parse eligibility, dedupe, track closures, filter; fetches full descriptions for shortlisted jobs on boards whose lists omit them (SmartRecruiters) |
 | `filter [--all]` | Re-run filters (`--all` after editing preferences) |
 | `enrich [--force]` | Re-run eligibility parsing on stored jobs |
-| `jobs [-s stage] [-c company] [-q text] [--include-closed]` | List jobs (`-s all` for every stage), with a legitimacy column |
+| `jobs [-s stage] [-c company] [-q text] [--include-closed] [--wide]` | List jobs (`-s all` for every stage). Compact by default; `--wide` shows every column |
 | `show <#>` | Full job detail, parsed fields, legitimacy reasons and sanitizer flags |
 | `stats` | Stage counts (open/closed), filter reasons, alerts |
 | `export [-f csv\|md] [-s stage] [-o file]` | Tracker of shortlisted and later jobs; CSV opens in Excel (default `data/exports/kestrel-<date>.csv`) |
@@ -62,6 +62,14 @@ By hand:
 ### Preferences
 
 Set them in the `preferences` block of `data/profile/master.yaml`. Unknown keys are an error, so a typo can't silently turn a filter off. Besides titles and locations, you can set `home_country`, `remote_regions` (e.g. `[US]` or `[EU, GB]`), `salary_floor` with `salary_currency` and `salary_unknown_policy`, `needs_sponsorship`, `exclude_clearance`, a `seniority_min`/`seniority_max` band, `company_cooldown_days` (hide a company for N days after it rejects you) and `max_per_company_per_week` (counts applications approved or submitted, across all of a company's boards). Every rejected job records the reason (`kestrel show <#>`).
+
+How the filters decide:
+
+- **Titles:** matched on whole words, and also after normalizing both sides, so `machine learning engineer` matches "Senior ML Engineer".
+- **Location:** a posting for a whole country ("United States") passes when your preferred cities are in it. A posting with no usable location is treated as unknown, not as a mismatch.
+- **Remote:** a bare "Remote" names no region. It passes unless you set `remote_unknown_policy: fail`.
+- **Pay:** the salary floor rejects only confident pay. That means a range, or a figure whose period is stated or can only be yearly. A single guessed number never drops a job.
+- **Age:** `max_age_days` is off by default, and jobs are listed newest first.
 
 ### How dedupe works
 
@@ -83,9 +91,16 @@ ntfy and email send job titles, companies and links, never your profile. One fai
 
 Every job gets a **legitimacy** of high, medium or low, worked out from what kestrel has observed, not guessed from the text:
 
-- **Low:** listed 180+ days, reposted twice or more, or a talent-pool / general-application posting, not a real opening.
-- **Medium:** listed 60+ days, reposted once, closed and reopened twice or more, description changed 3+ times, or the company's board has shrunk to half its peak.
-- Three medium signals together make it low.
+- **Low:** a talent-pool or general-application posting (not a real opening), reposted twice or more, or any two of the signals below.
+- **Medium:** one of these signals:
+  - listed **very long**: over 240 days and over twice the company's own median listing age
+  - reposted once
+  - closed and reopened twice or more
+  - description changed 3+ times
+  - the company's board has shrunk to half its peak
+- A **long** listing (over 90 days and twice the company's median) is a note. It counts only next to another signal, because big companies keep roles open for months. Age alone never makes a job low.
+
+A red **!** in `jobs` (and a warning in `show` and the digest) marks postings with text aimed at AI tools, such as a hidden instruction or a canary phrase. Some employers plant these to catch AI-written applications. kestrel never follows instructions in a posting.
 
 Age comes from the ATS publish date where it is trustworthy (Greenhouse `updated_at` is not), otherwise from when kestrel first saw the job. Legitimacy does not filter anything yet; Stage 2 scoring uses it. `kestrel show <#>` lists the reasons.
 

@@ -22,7 +22,7 @@ def test_fresh_job_is_high():
 
 def test_trusted_posted_at_beats_first_seen():
     s = compute(job(posted_at="2026-09-01T00:00:00Z", posted_at_source="first_published"), now=NOW)
-    assert (s.days_listed, s.days_listed_from, s.legitimacy) == (114, "posted_at", "medium")
+    assert (s.days_listed, s.days_listed_from, s.legitimacy) == (114, "posted_at", "high")  # long: a note only
 
 
 def test_untrusted_posted_at_is_ignored():
@@ -31,9 +31,21 @@ def test_untrusted_posted_at_is_ignored():
     assert s.days_listed_from == "first_seen" and s.legitimacy == "high"
 
 
-def test_very_long_listed_is_low():
-    s = compute(job(posted_at="2026-06-01T00:00:00Z", posted_at_source="createdAt"), now=NOW)
-    assert s.legitimacy == "low" and s.reasons == ["listed 206 days"]
+def test_age_alone_is_never_low():
+    # STAGE1_REVIEW D1: big companies keep roles open for months
+    s = compute(job(posted_at="2026-01-01T00:00:00Z", posted_at_source="createdAt"), now=NOW)
+    assert s.legitimacy == "medium" and s.reasons == ["listed 357 days (very long)"]
+
+
+def test_age_is_relative_to_the_company():
+    old = job(posted_at="2026-08-01T00:00:00Z", posted_at_source="createdAt")  # 145 days
+    s = compute(old, board={"median_days": 30}, now=NOW)  # long (> 2x median, > 90) but not very long
+    assert s.legitimacy == "high" and s.reasons == ["listed 145 days (long; this company's typical listing is 30 days)"]
+    assert compute(old.copy() | {"repost_count": 1}, board={"median_days": 30}, now=NOW).legitimacy == "low"
+    s = compute(old, board={"median_days": 100}, now=NOW)  # this company keeps roles open ~100 days
+    assert s.legitimacy == "high" and s.board_median_days == 100
+    assert compute(job(posted_at="2026-10-01T00:00:00Z", posted_at_source="createdAt"),
+                   board={"median_days": 10}, now=NOW).legitimacy == "high"  # 84 days: under the 90-day floor
 
 
 def test_closed_job_age_stops_at_close():
@@ -48,9 +60,10 @@ def test_reposts():
     assert s.legitimacy == "low" and "reposted 2 times" in s.reasons
 
 
-def test_reopened_and_jd_changes():
+def test_two_independent_signals_make_low():
+    assert compute(job(reopened_count=2), now=NOW).legitimacy == "medium"
     s = compute(job(reopened_count=2), jd_changes=3, now=NOW)
-    assert s.legitimacy == "medium" and len(s.reasons) == 2
+    assert s.legitimacy == "low" and len(s.reasons) == 2
 
 
 def test_three_medium_signals_make_low():

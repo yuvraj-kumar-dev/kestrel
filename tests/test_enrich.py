@@ -64,7 +64,8 @@ def test_location(text, wt, cities, countries, remote, regions):
 
 def test_location_scope_and_flags():
     assert parse_location("Remote - Worldwide").remote_scope == "global"
-    assert parse_location("Remote").remote_scope == "global" and parse_location("Remote").confidence < 0.5
+    # a bare "Remote" names no geography: unknown, not global (STAGE1_REVIEW B2c)
+    assert parse_location("Remote").remote_scope == "unknown" and parse_location("Remote").confidence < 0.5
     assert parse_location("Singapore, Singapore", "hybrid").hybrid
     # Ashby: isRemote with an explicit Hybrid workplace type is hybrid, not remote (REAL fixture case)
     assert not parse_location("San Francisco", "hybrid", remote_flag=True).remote

@@ -25,11 +25,14 @@ def _now() -> str:
 
 
 def _content(job: JobPosting) -> dict:
+    e = job.enrichment or enrich(job)
     return {
         "company": job.company,
         "title": job.title,
         "location": job.location,
-        "remote": int(job.remote),
+        # One source of truth: the parsed location. The adapter's flag is only an input to it
+        # (Ashby marks hybrid jobs isRemote=true; hybrid is never remote).
+        "remote": int(e.location.remote),
         "workplace_type": job.workplace_type,
         "department": job.department,
         "employment_type": job.employment_type,
@@ -44,7 +47,7 @@ def _content(job: JobPosting) -> dict:
         "raw": json.dumps(job.raw, ensure_ascii=False),
         "jd_hash": jd_hash(job.description),
         "posted_at_source": job.posted_at_source,
-        "enrich_json": (job.enrichment or enrich(job)).model_dump_json(),
+        "enrich_json": e.model_dump_json(),
         "injection_flags": json.dumps(job.injection_flags, ensure_ascii=False),
     }
 
@@ -55,7 +58,7 @@ def same_place(a: Enrichment | None, b: Enrichment | None) -> bool:
         return True
     la, lb = a.location, b.location
     if la.remote and lb.remote:
-        if "global" in (la.remote_scope, lb.remote_scope):
+        if {"global", "unknown"} & {la.remote_scope, lb.remote_scope}:
             return True
         return bool(expand(la.remote_regions) & expand(lb.remote_regions))
     # Compare at city/state level when both sides name one (including names not in our tables:
@@ -235,7 +238,41 @@ class Store:
                 if r["stage"] in self.ALERT_ON_CLOSE:
                     self._event(r["id"], "alert", stage=r["stage"],
                                 message=f"{r['title']} at {r['company']} closed while {r['stage']}")
+            if gone:
+                self._promote_orphans()
         return len(gone)
+
+    def _promote_orphans(self) -> int:
+        """A duplicate or sibling whose canonical job closed must not vanish with it. The oldest
+        open copy becomes canonical (a duplicate goes back to DISCOVERED to be filtered on its
+        own); the other open copies are re-pointed at it. Idempotent. Runs inside a transaction."""
+        promoted = 0
+        for link in ("duplicate_of", "sibling_of"):
+            groups = self.db.execute(
+                f"SELECT j.{link} AS root, group_concat(j.id, char(31)) AS ids FROM jobs j"
+                f" JOIN jobs c ON c.id = j.{link} WHERE j.is_open = 1 AND c.is_open = 0"
+                f" GROUP BY j.{link}").fetchall()
+            for g in groups:
+                ids = g["ids"].split("\x1f")
+                nums = dict(self.db.execute(
+                    f"SELECT id, num FROM jobs WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall())
+                head, *rest = sorted(ids, key=nums.get)
+                if link == "duplicate_of":
+                    self.db.execute("UPDATE jobs SET duplicate_of = NULL, stage = ?, filter_reasons = '[]'"
+                                    " WHERE id = ?", (Stage.DISCOVERED.value, head))
+                    self._event(head, "promoted", Stage.FILTERED_OUT.value, Stage.DISCOVERED.value,
+                                was_duplicate_of=g["root"])
+                    reason = json.dumps([f"duplicate of {head}"])
+                    for other in rest:
+                        self.db.execute("UPDATE jobs SET duplicate_of = ?, filter_reasons = ? WHERE id = ?",
+                                        (head, reason, other))
+                else:
+                    self.db.execute("UPDATE jobs SET sibling_of = NULL WHERE id = ?", (head,))
+                    self._event(head, "promoted", was_sibling_of=g["root"])
+                    for other in rest:
+                        self.db.execute("UPDATE jobs SET sibling_of = ? WHERE id = ?", (head, other))
+                promoted += 1
+        return promoted
 
     def set_stage(self, job_id: str, stage: Stage, reasons: list[str] | None = None):
         self.set_stages([(job_id, stage, reasons)])
@@ -262,8 +299,9 @@ class Store:
         with self.db:
             for r in todo:
                 job = row_to_posting(r, with_raw=True)
-                self.db.execute("UPDATE jobs SET enrich_json = ? WHERE id = ?",
-                                (enrich(job).model_dump_json(), r["id"]))
+                e = enrich(job)
+                self.db.execute("UPDATE jobs SET enrich_json = ?, remote = ? WHERE id = ?",
+                                (e.model_dump_json(), int(e.location.remote), r["id"]))
         return len(todo)
 
     # Stages a re-link may still move to FILTERED_OUT. Later stages carry user work.
@@ -339,6 +377,16 @@ class Store:
         rows = self.db.execute(
             "SELECT id, source, company_slug, title, first_seen, posted_at, posted_at_source, is_open, closed_at,"
             " reopened_count, repost_count FROM jobs").fetchall()
+        # Median age of each board's open jobs: "listed long" is relative to the company.
+        ages: dict[tuple, list[int]] = {}
+        for r in rows:
+            if r["is_open"]:
+                d = compute(dict(r), now=now).days_listed
+                if d is not None:
+                    ages.setdefault((r["source"], r["company_slug"]), []).append(d)
+        for key, days in ages.items():
+            days.sort()
+            boards.setdefault(key, {})["median_days"] = days[len(days) // 2]
         counts: dict[str, int] = {}
         updates = []
         for r in rows:
@@ -397,7 +445,8 @@ class Store:
             self._event(None, "digest", count=count, results=results)
 
     def board_health(self) -> list[dict]:
-        """Every board with a status: ok | failing (3+ failures in a row) | erroring | emptied."""
+        """Every board with a status: ok | failing (3+ failures in a row) | erroring | emptied (had
+        jobs, now 0) | empty (0 jobs on every fetch so far: the slug may be wrong)."""
         out = []
         for r in self.db.execute("SELECT * FROM board_health ORDER BY source, slug").fetchall():
             d = dict(r)
@@ -405,8 +454,10 @@ class Store:
                 d["status"] = "failing"
             elif d["consecutive_failures"]:
                 d["status"] = "erroring"
-            elif d["job_count"] == 0 and (d["prev_job_count"] or 0) > 0:
+            elif d["job_count"] == 0 and (d.get("peak_job_count") or d["prev_job_count"] or 0) > 0:
                 d["status"] = "emptied"
+            elif d["job_count"] == 0:
+                d["status"] = "empty"  # never had a job: the slug may be wrong
             else:
                 d["status"] = "ok"
             out.append(d)

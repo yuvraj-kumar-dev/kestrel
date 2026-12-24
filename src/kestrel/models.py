@@ -96,7 +96,8 @@ class Preferences(BaseModel):
     remote_ok: bool = True
     remote_only: bool = False
     remote_regions: list[str] = Field(default_factory=list)  # regions you can work remotely from: [US, EU, ...]
-    max_age_days: int | None = 30
+    remote_unknown_policy: Literal["pass", "fail"] = "pass"  # a remote job that names no geography
+    max_age_days: int | None = None  # None: no age cut; age is a ranking signal (newest first)
     company_blocklist: list[str] = Field(default_factory=list)
     description_exclude: list[str] = Field(default_factory=list)
     salary_floor: int | None = None  # annual, in salary_currency

@@ -25,6 +25,9 @@ sources:
   #   lever:eu:<company>         for companies on Lever's EU instance
   #   ashby:<org>                e.g. https://jobs.ashbyhq.com/openai         -> ashby:openai
   # Lever and Ashby do not return the company name; add one with =Name, e.g. ashby:openai=OpenAI
+  # Paged sources (SmartRecruiters) stop after this many jobs per board. A capped crawl
+  # never closes jobs. A number, or per board: {default: 2000, smartrecruiters:BoschGroup: 5000}
+  max_jobs_per_board: 2000
   watchlist:
     - greenhouse:stripe
     - lever:palantir
@@ -105,7 +108,8 @@ preferences:
   remote_ok: true
   remote_only: false
   remote_regions: []          # where you can work remotely from, e.g. [US] or [EU, GB]
-  max_age_days: 30
+  remote_unknown_policy: pass # pass | fail: a remote job that names no region ("Remote")
+  max_age_days: null         # e.g. 60 to drop older postings; null keeps all (newest are listed first)
   company_blocklist: []
   description_exclude: []     # e.g. ["security clearance required"]
   salary_floor: null          # annual minimum, e.g. 150000
@@ -144,6 +148,16 @@ class Workspace:
     @property
     def profile_path(self) -> Path:
         return self.data_dir / "profile" / "master.yaml"
+
+    @property
+    def board_caps(self) -> dict[str, int]:
+        """Crawl caps: {"default": n, "smartrecruiters:BoschGroup": n}. Only paged sources use them."""
+        src = self.config.get("sources") or {}
+        caps = {k: int(v) for k, v in (src.get("max_jobs_per_board") or {}).items()} \
+            if isinstance(src.get("max_jobs_per_board"), dict) else {}
+        if isinstance(src.get("max_jobs_per_board"), int):
+            caps["default"] = src["max_jobs_per_board"]
+        return caps
 
     @property
     def watchlist(self) -> list[str]:

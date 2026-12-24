@@ -12,15 +12,17 @@ from datetime import datetime
 from pathlib import Path
 
 import typer
+from rich import box as box_mod
 from rich.console import Console
 from rich.table import Table
 
 from kestrel import export as export_mod
 from kestrel import notify, pipeline, schedule
 from kestrel.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
+from kestrel.http import RetryingClient
 from kestrel.models import Stage
 from kestrel.profile import validate_profile
-from kestrel.resolver import find_companies
+from kestrel.resolver import _probe, find_companies
 from kestrel.sources import SOURCES, parse_board_ref
 from kestrel.store import Store, load_enrichment
 from kestrel.urls import parse_ats_url, resolve_url
@@ -81,17 +83,41 @@ def watch_list():
         console.print(ref)
 
 
+EMPTY_BOARD_HINT = "the slug may be wrong or the company changed ATS; try `kestrel watch find <company>`"
+
+
+def probe_board(source, slug: str) -> int | None:
+    """Jobs on a board right now, or None if the board does not answer."""
+    client = RetryingClient(attempts=2)
+    try:
+        hit = _probe(client, source, slug)
+    finally:
+        client.close()
+    return hit.job_count if hit else None
+
+
 @watch_app.command("add")
-def watch_add(refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe lever:palantir ashby:openai=OpenAI")):
+def watch_add(
+    refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe lever:palantir ashby:openai=OpenAI"),
+    check: bool = typer.Option(True, "--check/--no-check", help="Probe each board once and warn if it is empty."),
+):
     """Add boards to the watchlist."""
-    ws, _ = _open()
+    ws, store = _open()
+    store.close()
     current = ws.watchlist
     for ref in refs:
         try:
-            parse_board_ref(ref)
+            source, slug = parse_board_ref(ref)
         except ValueError as exc:
             console.print(f"[red]{exc}[/red]")
             raise typer.Exit(1) from None
+        if check:
+            n = probe_board(source, slug)
+            if not n:
+                console.print(f"[yellow]warn[/yellow] {ref}: "
+                              f"{'no such board' if n is None else '0 open jobs'}; {EMPTY_BOARD_HINT}")
+            else:
+                console.print(f"  {ref}: {n} open jobs")
         base = ref.partition("=")[0]
         current = [r for r in current if r.partition("=")[0] != base]  # replace, e.g. to add a name
         current.append(ref)
@@ -235,8 +261,13 @@ def discover(
         _prefs_or_exit(ws)
     with console.status("Fetching boards..."):
         res = pipeline.discover(ws, store, board or None)
+    empty = {(h["source"], h["slug"]) for h in store.board_health() if h["status"] == "empty"}
     for ref, n in sorted(res.per_board.items()):
-        console.print(f"  [green]ok[/green]   {ref}: {n} jobs")
+        src, slug = parse_board_ref(ref)
+        if (src.name, slug) in empty:
+            console.print(f"  [yellow]empty[/yellow] {ref}: 0 jobs; {EMPTY_BOARD_HINT}")
+        else:
+            console.print(f"  [green]ok[/green]   {ref}: {n} jobs")
     for ref, err in res.errors.items():
         console.print(f"  [red]fail[/red] {ref}: {err}")
     console.print(f"\nnew {res.new}, updated {res.updated}, duplicates {res.duplicate}, closed {res.closed}")
@@ -360,21 +391,25 @@ def jobs(
     search: str = typer.Option(None, "--search", "-q", help="Text in title or description."),
     limit: int = typer.Option(50, "--limit", "-n"),
     include_closed: bool = typer.Option(False, "--include-closed", help="Also list jobs no longer posted."),
+    wide: bool = typer.Option(False, "--wide", "-w", help="Every column, nothing truncated."),
 ):
-    """List jobs."""
+    """List jobs. ! marks a posting with instruction-shaped text aimed at AI tools (see `show`)."""
     _, store = _open()
     stages = None if "all" in stage else stage
     rows = store.query(stages=stages, company=company, search=search, limit=limit, open_only=not include_closed)
-    table = Table(show_lines=False)
-    for col in ("#", "Company", "Title", "Location", "Posted", "Legit", "Apply via", "Stage"):
-        table.add_column(col, overflow="fold")
+    table = Table(show_lines=False, box=None if not wide else box_mod.SQUARE, pad_edge=False)
+    cols = ["#", "", "Company", "Title", "Location", "Posted", "Legit"] + (["Apply via", "Stage"] if wide else [])
+    for col in cols:
+        table.add_column(col, overflow="fold" if wide else "ellipsis", no_wrap=not wide)
+    cut = (lambda s, n: s) if wide else (lambda s, n: s if len(s) <= n else s[:n - 1] + "…")
     for r in rows:
-        table.add_row(str(r["num"]), r["company"], r["title"],
-                      (r["location"] or "") + (" [remote]" if r["remote"] else ""),
-                      (r["posted_at"] or "")[:10], _LEGIT_STYLE.get(r["legitimacy"], ""), r["apply_method"],
-                      r["stage"])
+        loc = (r["location"] or "") + (" [remote]" if r["remote"] else "")
+        cells = [str(r["num"]), "[red]![/red]" if r["injection_flags"] not in (None, "[]") else "",
+                 cut(r["company"], 16), cut(r["title"], 48), cut(loc, 28), (r["posted_at"] or "")[:10],
+                 _LEGIT_STYLE.get(r["legitimacy"], "")]
+        table.add_row(*cells, *([r["apply_method"], r["stage"]] if wide else []))
     console.print(table)
-    console.print(f"{len(rows)} shown")
+    console.print(f"{len(rows)} shown" + ("" if wide else "  (--wide for every column)"))
     store.close()
 
 
@@ -398,7 +433,9 @@ def show(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`, or full
                   + (f" (reopened {r['reopened_count']}x)" if r["reopened_count"] else ""))
     flags = json.loads(r["injection_flags"] or "[]")
     if flags:
-        console.print(f"[bold red]Sanitizer flagged {len(flags)} item(s) in this posting:[/bold red]")
+        console.print("[bold red]! This posting contains text aimed at AI tools. The employer may be screening "
+                      "for AI-written applications; kestrel never follows instructions in a posting.[/bold red]")
+        console.print(f"[red]Sanitizer flagged {len(flags)} item(s):[/red]")
         for f in flags[:10]:
             console.print(f"  [red]![/red] {f}", markup=False)
     if r["repost_of"]:
@@ -417,7 +454,9 @@ def show(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`, or full
     e = load_enrichment(r)
     if e:
         loc = e.location
-        remote = (f"remote ({'anywhere' if loc.remote_scope == 'global' else ', '.join(loc.remote_regions)})"
+        scope = {"global": "anywhere", "unknown": "region not stated"}.get(loc.remote_scope,
+                                                                          ", ".join(loc.remote_regions))
+        remote = (f"remote ({scope})"
                   if loc.remote else "on-site" + (" / hybrid" if loc.hybrid else ""))
         pay = (f"{e.comp.currency} {e.comp.annual_min:,.0f}-{e.comp.annual_max:,.0f}/yr ({e.comp.source})"
                if e.comp else "not stated")
@@ -482,12 +521,13 @@ def resolve(urls: list[str] = typer.Argument(..., help="Job or apply links from 
 def doctor():
     """Check config, profile, database and board health."""
     ws, store = _open()
-    problems = 0
+    problems = warnings = 0
 
     def line(ok: bool, text: str, warn: bool = False):
-        nonlocal problems
+        nonlocal problems, warnings
         tag = "[green]ok[/green]  " if ok else ("[yellow]warn[/yellow]" if warn else "[red]fail[/red]")
         problems += 0 if ok or warn else 1
+        warnings += 1 if not ok and warn else 0
         console.print(f"{tag}  {text}")
 
     line(True, f"config {ws.root / 'kestrel.yaml'}")
@@ -505,7 +545,7 @@ def doctor():
         line(False, str(exc))
     report = validate_profile(ws.load_profile())
     line(report.ok, "profile complete" if report.ok else
-         f"profile has {len(report.errors)} error(s); run `kestrel profile validate`", warn=True)
+         f"profile has {len(report.errors)} error(s); run `kestrel profile validate`")
     integrity = store.db.execute("PRAGMA quick_check").fetchone()[0]
     line(integrity == "ok", f"database {ws.db_path} (schema v{store.version})"
          + ("" if integrity == "ok" else f": integrity check failed: {integrity}"))
@@ -525,15 +565,25 @@ def doctor():
         if (h["source"], h["slug"]) not in watched:
             continue
         ok = h["status"] == "ok"
-        detail = (f"{h['job_count']} jobs, last ok {(h['last_ok'] or 'never')[:16]}" if ok else
-                  f"{h['status']}: {h['consecutive_failures']} failure(s) in a row, {h['last_error'] or ''}"
-                  if h["status"] != "emptied" else f"emptied: was {h['prev_job_count']} jobs, now 0")
-        line(ok, f"board {h['source']}:{h['slug']}: {detail}", warn=h["status"] in ("erroring", "emptied"))
+        if ok:
+            detail = f"{h['job_count']} jobs, last ok {(h['last_ok'] or 'never')[:16]}"
+        elif h["status"] == "emptied":
+            detail = f"emptied: was {h['peak_job_count'] or h['prev_job_count']} jobs, now 0"
+        elif h["status"] == "empty":
+            detail = f"empty: 0 jobs on every fetch; {EMPTY_BOARD_HINT}"
+        else:
+            detail = f"{h['status']}: {h['consecutive_failures']} failure(s) in a row, {h['last_error'] or ''}"
+        line(ok, f"board {h['source']}:{h['slug']}: {detail}", warn=h["status"] in ("erroring", "emptied", "empty"))
     never = watched - {(h["source"], h["slug"]) for h in health}
     if never:
         names = ", ".join(f"{s}:{slug}" for s, slug in sorted(never))
         line(False, f"never fetched: {names} (run `kestrel discover`)", warn=True)
-    console.print("\nAll checks passed." if not problems else f"\n{problems} problem(s).")
+    if problems:
+        console.print(f"\n{problems} problem(s)" + (f", {warnings} warning(s)." if warnings else "."))
+    elif warnings:
+        console.print(f"\nNo failures; {warnings} warning(s) to look at.")
+    else:
+        console.print("\nAll checks passed.")
     store.close()
     raise typer.Exit(1 if problems else 0)
 

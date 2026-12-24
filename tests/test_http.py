@@ -99,7 +99,9 @@ def test_board_health_tracking(tmp_path):
     h = store.board_health()[0]
     assert h["status"] == "emptied" and h["prev_job_count"] == 5
     store.record_board("lever", "acme", job_count=0)
-    assert store.board_health()[0]["status"] == "ok"  # 0 -> 0 is stable, not a drop
+    assert store.board_health()[0]["status"] == "emptied"  # stays flagged until jobs come back
+    store.record_board("lever", "acme", job_count=2)
+    assert store.board_health()[0]["status"] == "ok"
 
 
 def test_discover_records_health(tmp_path, monkeypatch):
@@ -109,7 +111,7 @@ def test_discover_records_health(tmp_path, monkeypatch):
     init_workspace(tmp_path)
     ws = load_workspace(tmp_path)
 
-    def fake_fetch(refs):
+    def fake_fetch(refs, **kw):
         from kestrel.sources import FetchReport
         return FetchReport(jobs=[], per_board={"greenhouse:ok": 0}, errors={"lever:gone": "board not found"})
 
@@ -117,4 +119,5 @@ def test_discover_records_health(tmp_path, monkeypatch):
     store = Store(ws.db_path)
     pipeline.discover(ws, store, ["greenhouse:ok", "lever:gone"])
     status = {h["slug"]: h["status"] for h in store.board_health()}
-    assert status == {"ok": "ok", "gone": "erroring"}
+    # 0 jobs on the first fetch is not "ok": the slug may be wrong (STAGE1_REVIEW B6)
+    assert status == {"ok": "empty", "gone": "erroring"}

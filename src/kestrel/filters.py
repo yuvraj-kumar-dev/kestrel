@@ -8,11 +8,17 @@ from datetime import UTC, datetime, timedelta
 from kestrel.enrich import Enrichment, enrich
 from kestrel.enrich.geo import CITY_ALIASES, COUNTRIES, expand, resolve_place
 from kestrel.models import SENIORITY_RANK, FilterResult, JobPosting, Preferences
-from kestrel.normalize import normalize_company
+from kestrel.normalize import company_matches, normalize_company, normalize_title
 
 
 def _has_term(text: str, term: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", text.lower()) is not None
+
+
+def _title_has(title: str, term: str) -> bool:
+    """Word-boundary match on the raw title, or on both sides normalized, so "ML" matches
+    "machine learning" and "Sr." matches "senior" in either direction."""
+    return _has_term(title, term) or _has_term(normalize_title(title), normalize_title(term))
 
 
 def _pref_places(prefs: Preferences) -> tuple[set[str], set[str]]:
@@ -32,6 +38,16 @@ def _pref_places(prefs: Preferences) -> tuple[set[str], set[str]]:
     return cities, countries
 
 
+def _city_countries(prefs: Preferences) -> set[str]:
+    """Countries of the preferred cities ("San Francisco" -> US)."""
+    out = set()
+    for loc in prefs.locations:
+        kind, _, country = resolve_place(loc.split(",")[0])
+        if kind == "city" and country:
+            out.add(country)
+    return out
+
+
 def _remote_eligible(e: Enrichment, prefs: Preferences) -> tuple[bool, str]:
     loc = e.location
     if not loc.remote:
@@ -39,6 +55,10 @@ def _remote_eligible(e: Enrichment, prefs: Preferences) -> tuple[bool, str]:
     user = prefs.remote_regions or ([prefs.home_country] if prefs.home_country else [])
     if not user or loc.remote_scope == "global":
         return True, ""
+    if loc.remote_scope == "unknown":
+        if prefs.remote_unknown_policy == "pass":
+            return True, ""
+        return False, "remote, but the posting names no region (remote_unknown_policy is fail)"
     if expand(loc.remote_regions) & expand(user):
         return True, ""
     return False, f"remote only within {', '.join(loc.remote_regions)}, not {', '.join(user)}"
@@ -52,13 +72,20 @@ def _location_reason(job: JobPosting, e: Enrichment, prefs: Preferences) -> str 
 
     if prefs.locations:
         cities, countries = _pref_places(prefs)
+        loc = e.location
+        # A posting for a whole country ("United States") covers the preferred cities in it.
+        country_wide = bool(loc.countries) and not loc.cities and not loc.places
+        pref_countries = countries | _city_countries(prefs) | ({prefs.home_country} if prefs.home_country else set())
         onsite_ok = (
-            any(c.lower() in cities for c in e.location.cities)
-            or bool(set(e.location.countries) & countries)
-            or any(_has_term(job.location, loc) for loc in prefs.locations)
+            any(c.lower() in cities for c in loc.cities)
+            or bool(set(loc.countries) & countries)
+            or (country_wide and bool(set(loc.countries) & pref_countries))
+            or any(_has_term(job.location, p) for p in prefs.locations)
         )
         if onsite_ok or remote_ok:
             return None
+        if not (loc.cities or loc.countries or loc.places or loc.regions or loc.remote):
+            return None  # no usable location: unknown is not a mismatch
         if e.location.remote and remote_why:
             return remote_why
         return f"location '{job.location}' not in preferred locations"
@@ -77,10 +104,15 @@ def _location_reason(job: JobPosting, e: Enrichment, prefs: Preferences) -> str 
     return None  # not enough information to reject
 
 
+MIN_PAY_CONFIDENCE = 0.7
+
+
 def _comp_reason(e: Enrichment, prefs: Preferences) -> str | None:
     if not prefs.salary_floor:
         return None
     c = e.comp
+    if c is not None and (c.confidence < MIN_PAY_CONFIDENCE or c.period_source == "inferred"):
+        c = None  # a single guessed number must not drop a job: treat it as unknown
     if c is None or c.annual_max is None:
         return "no pay range stated (salary_unknown_policy is fail)" if prefs.salary_unknown_policy == "fail" else None
     if c.currency != prefs.salary_currency:
@@ -110,14 +142,13 @@ def apply_filters(job: JobPosting, prefs: Preferences, now: datetime | None = No
     e = job.enrichment or enrich(job)
     reasons: list[str] = []
 
-    blocked = {b.lower() for b in prefs.company_blocklist}
-    if job.company.lower() in blocked or job.company_slug.lower() in blocked:
+    if any(company_matches(job.company, b) or company_matches(job.company_slug, b) for b in prefs.company_blocklist):
         reasons.append("company is on blocklist")
 
-    if prefs.title_include and not any(_has_term(job.title, t) for t in prefs.title_include):
+    if prefs.title_include and not any(_title_has(job.title, t) for t in prefs.title_include):
         reasons.append("title matches none of title_include")
 
-    hit = next((t for t in prefs.title_exclude if _has_term(job.title, t)), None)
+    hit = next((t for t in prefs.title_exclude if _title_has(job.title, t)), None)
     if hit:
         reasons.append(f"title contains excluded term '{hit}'")
 

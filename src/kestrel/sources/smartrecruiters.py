@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from kestrel.models import ApplyMethod, JobPosting
 from kestrel.sanitize import Sanitized, sanitize_html
-from kestrel.sources.base import Source, prettify_slug
+from kestrel.sources.base import BoardFetch, Source, prettify_slug
 from kestrel.textutil import parse_datetime
 
 API = "https://api.smartrecruiters.com/v1/companies"
@@ -24,15 +24,19 @@ class SmartRecruitersSource(Source):
     name = "smartrecruiters"
     empty_board_exists = False
     needs_hydration = True
-    max_jobs = 2000  # big employers list thousands; cap the crawl
+    max_jobs = 2000  # default cap: big employers list thousands. Override per board in kestrel.yaml
 
     def board_url(self, slug: str) -> str:
         return f"{API}/{slug}/postings?limit={PAGE}&offset=0"
 
-    def fetch_board(self, client, slug: str) -> list[JobPosting]:
-        items, offset = [], 0
-        while offset < self.max_jobs:
-            resp = client.get(f"{API}/{slug}/postings?limit={PAGE}&offset={offset}")
+    def fetch_board(self, client, slug: str, max_jobs: int | None = None) -> BoardFetch:
+        cap = max_jobs or self.max_jobs
+        items, offset, complete = [], 0, True
+        while True:
+            if offset >= cap:
+                complete = False  # stopped by the cap with more listed: closes nothing
+                break
+            resp = client.get(f"{API}/{slug}/postings?limit={min(PAGE, cap - offset)}&offset={offset}")
             resp.raise_for_status()
             data = resp.json()
             batch = data.get("content") or []
@@ -40,7 +44,7 @@ class SmartRecruitersSource(Source):
             offset += PAGE
             if not batch or offset >= data.get("totalFound", 0):
                 break
-        return self.parse(slug, {"content": items})
+        return BoardFetch(self.parse(slug, {"content": items}), complete)
 
     def count_jobs(self, client, slug: str) -> int:
         resp = client.get(f"{API}/{slug}/postings?limit=1")

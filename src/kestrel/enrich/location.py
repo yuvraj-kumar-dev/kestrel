@@ -11,15 +11,26 @@ from kestrel.enrich.geo import US_STATES, resolve_place
 
 _NOISE = {"n/a", "na", "location", "locations", "multiple locations", "various", "hq", "headquarters", "tbd"}
 _SEGMENT_SPLIT = re.compile(r"\s*(?:/|;|:|\||\(|\)|\bor\b|\band\b|&|•|\n)\s*", re.I)
-_REMOTE = re.compile(r"\b(fully\s+)?(remote|distributed)(\s+first)?\b", re.I)
+_REMOTE = re.compile(r"\b(fully\s+)?(remote|distributed)(\s+first)?\b|\banywhere(?=\s+(in|within|across)\b)", re.I)
+# Work-mode and travel words are not places ("Hybrid", "In-Office", "Travel Required").
+_WORKMODE = re.compile(
+    r"\b(hybrid|in[- ]office|on[- ]?site|office|flexible|travel(\s+required)?|\d+\s*%\s*travel|preferred|only)\b",
+    re.I)
+# Filler around a place: "Remote in the US", "Anywhere in the US", "based in London".
+_FILLER = re.compile(
+    r"\b(?:(?:anywhere|based|located|living|residing|working)\s+)?(?:in|within|from|across|throughout)\s+(?:the\s+)?"
+    r"|\b(?:time\s*zones?|timezones?|business\s+hours)\b",
+    re.I)
 
 
 class LocationInfo(BaseModel):
     cities: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)  # ISO-2, from on-site places
     remote: bool = False
-    remote_scope: Literal["none", "global", "regions"] = "none"
+    # unknown: remote, but the posting names no geography (a bare "Remote"). Not global.
+    remote_scope: Literal["none", "global", "regions", "unknown"] = "none"
     remote_regions: list[str] = Field(default_factory=list)  # ISO-2 or region codes (EU, EMEA, ...)
+    regions: list[str] = Field(default_factory=list)  # region names outside a remote marker ("Europe")
     hybrid: bool = False
     places: list[str] = Field(default_factory=list)  # city/state/unknown names, lowercased, for comparing listings
     unresolved: list[str] = Field(default_factory=list)
@@ -64,6 +75,7 @@ def parse_location(text: str, workplace_type: str = "", remote_flag: bool = Fals
             continue
         is_remote = bool(_REMOTE.search(seg))
         rest = _REMOTE.sub(" ", seg) if is_remote else seg
+        rest = _FILLER.sub(" ", _WORKMODE.sub(" ", rest))
         if is_remote:
             remote_segments += 1
         last_country = None
@@ -88,7 +100,7 @@ def parse_location(text: str, workplace_type: str = "", remote_flag: bool = Fals
                 if value == "GLOBAL":
                     remote_regions.append("GLOBAL")
                 else:
-                    _add(info.unresolved, value)
+                    _add(info.regions, value)
             else:
                 _add(info.countries, country)
 
@@ -104,17 +116,23 @@ def parse_location(text: str, workplace_type: str = "", remote_flag: bool = Fals
 
     if info.remote:
         regions = [r for r in remote_regions if r != "GLOBAL"]
-        if "GLOBAL" in remote_regions and not regions:
-            info.remote_scope, info.confidence = "global", 0.8
-        elif regions:
+        if regions and not info.cities:
+            # "Remote, Canada or US": countries beside a remote marker, with no on-site city, widen it
+            regions += [c for c in info.regions + info.countries if c not in regions]
+        nearby = info.regions + [c for c in info.countries if c not in info.regions]
+        if regions:
             info.remote_scope, info.remote_regions, info.confidence = "regions", regions, 0.9
-        elif info.countries:
-            # "Remote" next to on-site places usually means remote within those countries
-            info.remote_scope, info.remote_regions, info.confidence = "regions", list(info.countries), 0.5
+        elif "GLOBAL" in remote_regions:
+            info.remote_scope, info.confidence = "global", 0.8
+        elif nearby:
+            # Remote by workplace type next to a place ("Europe" + remote), or "Remote" beside
+            # on-site places: remote within those places.
+            info.remote_scope, info.remote_regions = "regions", nearby
+            info.confidence = 0.7 if remote_segments == 0 else 0.5
         else:
-            info.remote_scope, info.confidence = "global", 0.4
+            info.remote_scope, info.confidence = "unknown", 0.3  # a bare "Remote" is not "anywhere"
     else:
         info.confidence = 0.9 if (info.cities or info.countries) and not info.unresolved else 0.5
-    if not (info.cities or info.countries or info.remote):
+    if not (info.cities or info.countries or info.remote or info.regions):
         info.confidence = 0.0
     return info

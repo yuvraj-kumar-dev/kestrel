@@ -27,7 +27,7 @@ class DiscoverResult:
 
 def discover(ws: Workspace, store: Store, boards: list[str] | None = None) -> DiscoverResult:
     refs = boards or ws.watchlist
-    report = fetch_watchlist(refs)
+    report = fetch_watchlist(refs, caps=ws.board_caps)
     counts = store.upsert(report.jobs)
     result = DiscoverResult(per_board=report.per_board, errors=report.errors, **counts)
 
@@ -46,8 +46,10 @@ def discover(ws: Workspace, store: Store, boards: list[str] | None = None) -> Di
             source, slug = parse_board_ref(ref)
             store.set_company_name(source.name, slug, name, "watchlist")
 
-    # Only close jobs on boards that answered; a failed fetch must not close anything.
+    # Only close jobs on boards that answered in full; a failed or capped fetch closes nothing.
     for ref in report.per_board:
+        if ref in report.incomplete:
+            continue
         source, slug = parse_board_ref(ref)
         seen = {j.id for j in report.jobs if j.source == source.name and j.company_slug == slug}
         result.closed += store.close_missing(source.name, slug, seen)

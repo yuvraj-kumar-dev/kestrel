@@ -19,8 +19,11 @@ from kestrel.textutil import parse_datetime
 TRUSTED_POSTED_FIELDS = {"first_published", "publishedAt", "createdAt", "published_at", "created_at",
                          "releasedDate", "published_on"}
 
-LONG_LISTED_DAYS = 60
-VERY_LONG_LISTED_DAYS = 180  # big companies keep senior roles open 4-6 months
+# Days listed counts only relative to the company: big employers keep roles open for months.
+# A job is long-listed past twice its board's median age, and never before these floors.
+LONG_LISTED_FLOOR = 90
+VERY_LONG_LISTED_FLOOR = 240
+BOARD_MEDIAN_FACTOR = 2
 MANY_JD_CHANGES = 3
 BOARD_SHRINK = 0.5  # board at half its peak size or less
 MIN_PEAK_FOR_SHRINK = 10
@@ -40,6 +43,7 @@ class Signals:
     repost_count: int = 0
     jd_changes: int = 0
     board_size_change: float | None = None  # current/peak - 1, e.g. -0.6 = board shrank 60%
+    board_median_days: int | None = None  # median days listed of the company's open jobs
     evergreen: bool = False
     legitimacy: str = "high"
     reasons: list[str] = field(default_factory=list)
@@ -57,7 +61,8 @@ def _days(start: datetime | None, end: datetime) -> int | None:
 
 
 def compute(job: dict, jd_changes: int = 0, board: dict | None = None, now: datetime | None = None) -> Signals:
-    """job: a jobs row as a dict. board: its board_health row (job_count, peak_job_count)."""
+    """job: a jobs row as a dict. board: its board_health row (job_count, peak_job_count) plus
+    median_days, the median days listed of the board's open jobs."""
     now = now or datetime.now(UTC)
     end = (parse_datetime(job.get("closed_at")) or now) if not job.get("is_open", 1) else now
     s = Signals(reopened_count=job.get("reopened_count") or 0, repost_count=job.get("repost_count") or 0,
@@ -75,27 +80,38 @@ def compute(job: dict, jd_changes: int = 0, board: dict | None = None, now: date
         s.board_size_change = round(board["job_count"] / board["peak_job_count"] - 1, 2)
     s.evergreen = bool(_EVERGREEN.search(job.get("title") or ""))
 
-    low, medium = [], []
-    if s.evergreen:
-        low.append("talent-pool or general-application posting, not a specific opening")
-    if s.days_listed is not None and s.days_listed >= VERY_LONG_LISTED_DAYS:
-        low.append(f"listed {s.days_listed} days")
-    elif s.days_listed is not None and s.days_listed >= LONG_LISTED_DAYS:
-        medium.append(f"listed {s.days_listed} days")
-    if s.repost_count >= 2:
-        low.append(f"reposted {s.repost_count} times")
-    elif s.repost_count == 1:
-        medium.append("reposted once after closing")
-    if s.reopened_count >= 2:
-        medium.append(f"closed and reopened {s.reopened_count} times")
-    if s.jd_changes >= MANY_JD_CHANGES:
-        medium.append(f"description changed {s.jd_changes} times")
-    if s.board_size_change is not None and s.board_size_change <= -BOARD_SHRINK:
-        medium.append(f"company board shrank {-s.board_size_change:.0%} from its peak (hiring slowdown?)")
+    s.board_median_days = (board or {}).get("median_days")
+    median = s.board_median_days or 0
 
-    if low or len(medium) >= 3:
+    # strong: one is enough for "low". signals: two independent ones make "low". weak: counts
+    # only next to another signal (a long listing alone is normal at a big company).
+    strong, signals, weak = [], [], []
+    if s.evergreen:
+        strong.append("talent-pool or general-application posting, not a specific opening")
+    if s.days_listed is not None:
+        long_at = max(LONG_LISTED_FLOOR, BOARD_MEDIAN_FACTOR * median)
+        very_long_at = max(VERY_LONG_LISTED_FLOOR, BOARD_MEDIAN_FACTOR * median)
+        if s.days_listed >= long_at:
+            typical = f"; this company's typical listing is {median} days" if median else ""
+            if s.days_listed >= very_long_at:
+                signals.append(f"listed {s.days_listed} days (very long{typical})")  # age alone is never "low"
+            else:
+                weak.append(f"listed {s.days_listed} days (long{typical})")
+    if s.repost_count >= 2:
+        strong.append(f"reposted {s.repost_count} times")
+    elif s.repost_count == 1:
+        signals.append("reposted once after closing")
+    if s.reopened_count >= 2:
+        signals.append(f"closed and reopened {s.reopened_count} times")
+    if s.jd_changes >= MANY_JD_CHANGES:
+        signals.append(f"description changed {s.jd_changes} times")
+    if s.board_size_change is not None and s.board_size_change <= -BOARD_SHRINK:
+        signals.append(f"company board shrank {-s.board_size_change:.0%} from its peak (hiring slowdown?)")
+
+    counted = signals + (weak if signals else [])
+    if strong or len(counted) >= 2:
         s.legitimacy = "low"
-    elif medium:
+    elif counted:
         s.legitimacy = "medium"
-    s.reasons = low + medium
+    s.reasons = strong + signals + weak
     return s

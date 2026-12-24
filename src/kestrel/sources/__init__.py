@@ -10,6 +10,7 @@ import httpx
 from kestrel.http import RetryingClient
 from kestrel.models import JobPosting
 from kestrel.sources.ashby import AshbySource
+from kestrel.sources.base import BoardFetch as BoardFetch  # noqa: F401  (re-export)
 from kestrel.sources.base import BoardNotFound, Source
 from kestrel.sources.greenhouse import GreenhouseSource
 from kestrel.sources.lever import LeverSource
@@ -45,10 +46,11 @@ class FetchReport:
     jobs: list[JobPosting] = field(default_factory=list)
     per_board: dict[str, int] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+    incomplete: set[str] = field(default_factory=set)  # boards cut short by a job cap
 
 
 def fetch_watchlist(refs: list[str], client: httpx.Client | RetryingClient | None = None,
-                    workers: int = 8) -> FetchReport:
+                    workers: int = 8, caps: dict[str, int] | None = None) -> FetchReport:
     """Fetch boards concurrently (at most 4 requests per host at a time, with retries)."""
     report = FetchReport()
     own_client = not isinstance(client, RetryingClient)
@@ -56,20 +58,23 @@ def fetch_watchlist(refs: list[str], client: httpx.Client | RetryingClient | Non
 
     def one(ref: str):
         source, slug = parse_board_ref(ref)
-        jobs = source.fetch_board(client, slug)
+        base = ref.partition("=")[0]
+        got = source.fetch_board(client, slug, (caps or {}).get(base) or (caps or {}).get("default"))
         if name := board_name(ref):
-            for job in jobs:
+            for job in got.jobs:
                 job.company = name
-        return ref, jobs
+        return ref, got
 
     try:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(one, ref): ref for ref in refs}
             for fut, ref in futures.items():
                 try:
-                    _, jobs = fut.result()
-                    report.jobs.extend(jobs)
-                    report.per_board[ref] = len(jobs)
+                    _, got = fut.result()
+                    report.jobs.extend(got.jobs)
+                    report.per_board[ref] = len(got.jobs)
+                    if not got.complete:
+                        report.incomplete.add(ref)
                 except BoardNotFound:
                     report.errors[ref] = "board not found (check the slug)"
                 except (httpx.HTTPError, ValueError) as exc:

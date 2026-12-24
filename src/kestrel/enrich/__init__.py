@@ -24,7 +24,7 @@ from kestrel.enrich.location import LocationInfo, parse_location
 if TYPE_CHECKING:
     from kestrel.models import JobPosting
 
-ENRICH_VERSION = 4  # bump when extractor output changes; stored rows are re-enriched
+ENRICH_VERSION = 5  # bump when extractor output changes; stored rows are re-enriched
 
 
 class Enrichment(BaseModel):

@@ -39,12 +39,18 @@ class Digest:
 
 def build(rows, limit: int = 20) -> Digest:
     lines = []
+    canaries = sum(1 for r in rows if r["injection_flags"] not in (None, "[]"))
     for r in rows[:limit]:
         flag = f" [{r['legitimacy']} legitimacy]" if r["legitimacy"] in ("low", "medium") else ""
+        if r["injection_flags"] not in (None, "[]"):
+            flag += " [! text aimed at AI tools]"
         lines.append(f"#{r['num']} {r['title']} at {r['company']} ({r['location'] or '?'}){flag}\n  {r['url']}")
     if len(rows) > limit:
         lines.append(f"... and {len(rows) - limit} more: run `kestrel jobs`")
     n = len(rows)
+    if canaries:
+        lines.append(f"{canaries} of these contain text aimed at AI tools (the employer may screen for "
+                     "AI-written applications): see `kestrel show <#>`")
     return Digest(f"kestrel: {n} new shortlisted job{'s' if n != 1 else ''}", lines, n)
 
 

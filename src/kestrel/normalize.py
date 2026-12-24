@@ -30,6 +30,23 @@ def normalize_company(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", s.lower())
 
 
+def company_words(name: str) -> list[str]:
+    """Company name as words, corporate suffix removed: "Meta Platforms, Inc." -> [meta, platforms]."""
+    s = (name or "").strip()
+    while (new := _COMPANY_SUFFIX.sub("", s)) != s:
+        s = new
+    return re.findall(r"[a-z0-9]+", s.lower())
+
+
+def company_matches(name: str, entry: str) -> bool:
+    """Does a blocklist entry name this company? Whole leading words: "Meta" matches
+    "Meta Platforms, Inc." but not "Metabase"; "Open AI" matches "OpenAI"."""
+    words, want = company_words(name), company_words(entry)
+    if not want:
+        return False
+    return words[:len(want)] == want or normalize_company(name) == normalize_company(entry)
+
+
 _MODE_WORDS = re.compile(r"^\s*(remote|hybrid|on-?site|in-?office|flexible|wfh|full[- ]time|part[- ]time)"
                          r"(\s*[-,/]\s*.*)?$", re.I)
 

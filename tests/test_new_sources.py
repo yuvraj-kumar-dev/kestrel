@@ -45,8 +45,10 @@ def test_smartrecruiters_paginates_and_hydrates(fixture):
 
     client = RetryingClient(httpx.Client(transport=httpx.MockTransport(handler)))
     src = SmartRecruitersSource()
-    jobs = src.fetch_board(client, "BoschGroup")
-    assert len(jobs) == 10 and sum("offset=" in u for u in seen) == 3  # pages at 0 and 100, empty at 200
+    got = src.fetch_board(client, "BoschGroup")
+    jobs = got.jobs
+    assert got.complete and len(jobs) == 10
+    assert sum("offset=" in u for u in seen) == 3  # pages at 0 and 100, empty at 200
     hydrated = src.hydrate(client, jobs[0])
     assert hydrated.description
 

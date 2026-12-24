@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Split after sentence punctuation, but not after capitals ("U.S. citizen", "D.C. office").
 _SENTENCE = re.compile(r"(?<=[a-z0-9)\]][.!?;])\s+|\n+")
@@ -105,6 +105,12 @@ def extract_clearance(text: str) -> Clearance:
 
 # ---- seniority and years -----------------------------------------------------
 
+
+class YearsMention(BaseModel):
+    years: int
+    text: str  # the sentence it came from
+    requirement: bool  # reads as asked of the candidate, not company boilerplate
+
 _PEOPLE_MANAGER = (r"\b(engineering|data|analytics|science|software|platform|infrastructure|security|"
                    r"machine learning|ml|ai|research|people|team)\s+manager\b|^manager\b|\bmanager of\b")
 _LEVELS: list[tuple[str, str]] = [
@@ -124,6 +130,7 @@ _LEVELS: list[tuple[str, str]] = [
 class Seniority(BaseModel):
     level: str | None = None
     years_min: int | None = None
+    years_mentions: list[YearsMention] = Field(default_factory=list)
     evidence: str = ""
     confidence: float = 0.0
 
@@ -134,22 +141,37 @@ _YEARS = re.compile(
     r"(?P<after>[^.\n]{0,60})", re.I)
 
 
+_ASKED = re.compile(r"\b(experience|you|your|have|having|bring|requires?d?|minimum|at least|need)\b", re.I)
+_ABOUT_US = re.compile(r"\b(we|our|in business|founded|been around)\b", re.I)
+
+
+def _is_requirement(sentence: str) -> bool:
+    return bool(_ASKED.search(sentence)) and not _ABOUT_US.search(sentence)
+
+
 def extract_seniority(title: str, description: str) -> Seniority:
     out = Seniority()
     for level, pat in _LEVELS:
         if re.search(pat, title or "", re.I):
             out.level, out.evidence, out.confidence = level, title, 0.85
             break
-    years: list[int] = []
-    for m in _YEARS.finditer(description or ""):
+    text = description or ""
+    for m in _YEARS.finditer(text):
         after = m.group("after").lower()
         if re.match(r"\s*(old|ago)\b", after):
             continue
         if m.group("plus") or m.group("least") or "experience" in after or re.match(r"\s*(of|in)\b", after):
             n = int(m.group("lo"))
             if 0 < n <= 20:
-                years.append(n)
-    if years:
-        out.years_min = max(years)
+                start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+                end = min(x for x in (text.find(".", m.end()), text.find("\n", m.end()), len(text)) if x >= 0)
+                sentence = text[start:end].strip()
+                out.years_mentions.append(YearsMention(years=n, text=sentence[:200],
+                                                       requirement=_is_requirement(sentence)))
+    # Every mention is kept (company boilerplate like "20 years in business" included); Stage 2's
+    # extractor decides which apply to the role. years_min is the smallest experience requirement.
+    exp = [y.years for y in out.years_mentions if y.requirement]
+    if exp:
+        out.years_min = min(exp)
         out.confidence = max(out.confidence, 0.7)
     return out
