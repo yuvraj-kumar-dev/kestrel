@@ -85,3 +85,13 @@ def test_fetch_watchlist_reports_errors():
     report = fetch_watchlist(["greenhouse:stripe", "lever:nope", "ashby:nope"], client=client)
     assert report.per_board == {"greenhouse:stripe": 1}
     assert set(report.errors) == {"lever:nope", "ashby:nope"}
+
+
+def test_watchlist_display_name():
+    def handler(request: httpx.Request):
+        return httpx.Response(200, json=LEVER)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    report = fetch_watchlist(["lever:acme=ACME Robotics"], client=client)
+    assert report.jobs[0].company == "ACME Robotics"
+    assert parse_board_ref("lever:eu:acme=Acme EU")[1] == "eu:acme"

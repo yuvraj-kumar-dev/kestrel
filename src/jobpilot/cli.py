@@ -40,7 +40,8 @@ def _open() -> tuple[Workspace, Store]:
     except NotInitialized as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
-    return ws, Store(ws.db_path)
+    other_city = (ws.config.get("dedupe") or {}).get("other_city", "link")
+    return ws, Store(ws.db_path, other_city=other_city)
 
 
 @app.command()
@@ -65,7 +66,7 @@ def watch_list():
 
 
 @watch_app.command("add")
-def watch_add(refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe lever:palantir")):
+def watch_add(refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe lever:palantir ashby:openai=OpenAI")):
     """Add boards to the watchlist."""
     ws, _ = _open()
     current = ws.watchlist
@@ -75,8 +76,9 @@ def watch_add(refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe
         except ValueError as exc:
             console.print(f"[red]{exc}[/red]")
             raise typer.Exit(1) from None
-        if ref not in current:
-            current.append(ref)
+        base = ref.partition("=")[0]
+        current = [r for r in current if r.partition("=")[0] != base]  # replace, e.g. to add a name
+        current.append(ref)
     ws.config.setdefault("sources", {})["watchlist"] = current
     ws.save_config()
     console.print(f"Watchlist now has {len(current)} boards.")

@@ -16,8 +16,16 @@ from jobpilot.sources.lever import LeverSource
 SOURCES: dict[str, Source] = {s.name: s for s in (GreenhouseSource(), LeverSource(), AshbySource())}
 
 
+def board_name(ref: str) -> str | None:
+    """Display name from 'ashby:openai=OpenAI', else None."""
+    _, _, name = ref.partition("=")
+    return name.strip() or None
+
+
 def parse_board_ref(ref: str) -> tuple[Source, str]:
-    """'greenhouse:stripe' -> (GreenhouseSource, 'stripe'). Lever EU: 'lever:eu:acme'."""
+    """'greenhouse:stripe' -> (GreenhouseSource, 'stripe'). Lever EU: 'lever:eu:acme'.
+    An optional '=Display Name' suffix is ignored here (see board_name)."""
+    ref = ref.partition("=")[0].strip()
     name, _, slug = ref.partition(":")
     if name not in SOURCES or not slug:
         raise ValueError(f"Bad board reference {ref!r}; expected one of {list(SOURCES)} like 'greenhouse:stripe'")
@@ -38,7 +46,11 @@ def fetch_watchlist(refs: list[str], client: httpx.Client | None = None, workers
 
     def one(ref: str):
         source, slug = parse_board_ref(ref)
-        return ref, source.fetch_board(client, slug)
+        jobs = source.fetch_board(client, slug)
+        if name := board_name(ref):
+            for job in jobs:
+                job.company = name
+        return ref, jobs
 
     try:
         with ThreadPoolExecutor(max_workers=workers) as pool:

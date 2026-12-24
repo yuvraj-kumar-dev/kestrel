@@ -24,7 +24,7 @@ from jobpilot.enrich.location import LocationInfo, parse_location
 if TYPE_CHECKING:
     from jobpilot.models import JobPosting
 
-ENRICH_VERSION = 1
+ENRICH_VERSION = 2  # bump when extractor output changes; stored rows are re-enriched
 
 
 class Enrichment(BaseModel):

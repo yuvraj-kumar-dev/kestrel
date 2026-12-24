@@ -126,12 +126,33 @@ def _v5_enrichment(db: sqlite3.Connection):
     """)
 
 
+def _v6_dedupe(db: sqlite3.Connection):
+    """Fingerprint = normalized (company, title); same role in another city is linked via
+    sibling_of; companies table holds display names (1.5-08)."""
+    from jobpilot.normalize import fingerprint  # frozen semantics: v6 fingerprints
+
+    _script(db, """
+    ALTER TABLE jobs ADD COLUMN sibling_of TEXT;
+    CREATE TABLE companies (
+        source     TEXT NOT NULL,
+        slug       TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        name_source TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (source, slug)
+    )
+    """)
+    rows = db.execute("SELECT id, company, title FROM jobs").fetchall()
+    db.executemany("UPDATE jobs SET fingerprint = ? WHERE id = ?", [(fingerprint(r[1], r[2]), r[0]) for r in rows])
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
     _v3_liveness,
     _v4_reposts,
     _v5_enrichment,
+    _v6_dedupe,
 ]
 
 LATEST = len(MIGRATIONS)

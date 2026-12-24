@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from jobpilot.config import Workspace
 from jobpilot.filters import apply_filters
 from jobpilot.models import Stage
-from jobpilot.sources import fetch_watchlist, parse_board_ref
+from jobpilot.sources import board_name, fetch_watchlist, parse_board_ref
 from jobpilot.store import Store, row_to_posting
 
 
@@ -26,6 +26,11 @@ def discover(ws: Workspace, store: Store, boards: list[str] | None = None) -> Di
     report = fetch_watchlist(refs)
     counts = store.upsert(report.jobs)
     result = DiscoverResult(per_board=report.per_board, errors=report.errors, **counts)
+
+    for ref in report.per_board:
+        if name := board_name(ref):
+            source, slug = parse_board_ref(ref)
+            store.set_company_name(source.name, slug, name, "watchlist")
 
     # Only close jobs on boards that answered; a failed fetch must not close anything.
     for ref in report.per_board:

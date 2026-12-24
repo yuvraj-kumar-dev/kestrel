@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
@@ -11,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from jobpilot.enrich import Enrichment
+from jobpilot.normalize import fingerprint
 
 
 class Stage(StrEnum):
@@ -64,10 +63,9 @@ class JobPosting(BaseModel):
 
     @property
     def fingerprint(self) -> str:
-        """Source-independent identity, used to catch the same job listed twice."""
-        norm = lambda s: re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()  # noqa: E731
-        key = "|".join([norm(self.company), norm(self.title), norm(self.location)])
-        return hashlib.sha1(key.encode()).hexdigest()[:16]
+        """Source-independent role identity: normalized (company, title). Location is a
+        secondary check done by the store, so one role in two cities is linked, not merged."""
+        return fingerprint(self.company, self.title)
 
 
 Seniority = Literal["intern", "junior", "mid", "senior", "lead", "staff", "manager",

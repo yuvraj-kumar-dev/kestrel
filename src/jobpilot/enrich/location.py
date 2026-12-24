@@ -21,6 +21,7 @@ class LocationInfo(BaseModel):
     remote_scope: Literal["none", "global", "regions"] = "none"
     remote_regions: list[str] = Field(default_factory=list)  # ISO-2 or region codes (EU, EMEA, ...)
     hybrid: bool = False
+    places: list[str] = Field(default_factory=list)  # city/state/unknown names, lowercased, for comparing listings
     unresolved: list[str] = Field(default_factory=list)
     confidence: float = 0.0
 
@@ -74,7 +75,10 @@ def parse_location(text: str, workplace_type: str = "", remote_flag: bool = Fals
             if kind == "unknown":
                 if value and value.lower() not in _NOISE and not is_remote:
                     _add(info.unresolved, value)
+                    _add(info.places, value.lower())
                 continue
+            if kind in ("city", "state") and not is_remote:
+                _add(info.places, value.lower())
             if is_remote:
                 _add(remote_regions, value if kind in ("region", "country") else country)
             elif kind == "city":

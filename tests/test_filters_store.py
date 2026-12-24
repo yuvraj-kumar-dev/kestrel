@@ -177,3 +177,50 @@ def test_enrichment_is_stored_and_reloaded(tmp_path):
     assert loaded.enrichment.comp.annual_max == 120000
     store.db.execute("UPDATE jobs SET enrich_json = NULL")
     assert store.reenrich() == 1 and store.reenrich() == 0
+
+
+# ---- dedupe (1.5-08) ----------------------------------------------------------
+
+def test_cross_source_same_role_same_city_is_duplicate(tmp_path):
+    store = Store(tmp_path / "t.db")
+    gh = job(company="Acme, Inc.", title="Sr. Data Eng (R12345)", location="New York, NY")
+    lv = job(source="lever", external_id="x", company="ACME", title="Senior Data Engineer",
+             location="New York City")
+    store.upsert([gh, lv])
+    assert store.get(lv.id)["duplicate_of"] == gh.id
+
+
+def test_same_role_other_city_is_linked_not_dropped(tmp_path):
+    store = Store(tmp_path / "t.db")
+    ny = job(location="New York, NY")
+    ldn = job(external_id="2", location="London, UK")
+    sf = job(external_id="3", location="San Francisco, CA")
+    store.upsert([ny, ldn, sf])
+    for other in (ldn, sf):
+        row = store.get(other.id)
+        assert row["duplicate_of"] is None and row["sibling_of"] == ny.id and row["stage"] == Stage.DISCOVERED
+
+
+def test_other_city_drop_policy(tmp_path):
+    store = Store(tmp_path / "t.db", other_city="drop")
+    store.upsert([job(location="New York, NY"), job(external_id="2", location="London, UK")])
+    assert store.get("greenhouse:acme:2")["duplicate_of"] == "greenhouse:acme:1"
+
+
+def test_remote_listings_of_same_role_are_duplicates(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.upsert([job(location="US - Remote"), job(source="ashby", external_id="9", location="Remote (US)")])
+    assert store.get("ashby:acme:9")["duplicate_of"] == "greenhouse:acme:1"
+
+
+def test_relink_existing_rows(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.upsert([job(location="New York, NY"), job(external_id="2", location="New York City"),
+                  job(external_id="3", location="London, UK")])
+    # simulate rows stored before linking existed
+    store.db.execute("UPDATE jobs SET duplicate_of = NULL, sibling_of = NULL, stage = 'shortlisted'")
+    store.db.commit()
+    assert store.relink() == {"duplicate": 1, "sibling": 1}
+    assert store.get("greenhouse:acme:2")["duplicate_of"] == "greenhouse:acme:1"
+    assert store.get("greenhouse:acme:3")["sibling_of"] == "greenhouse:acme:1"
+    assert store.relink() == {"duplicate": 0, "sibling": 0}  # idempotent

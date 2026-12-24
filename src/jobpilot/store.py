@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from jobpilot.enrich import ENRICH_VERSION, Enrichment, enrich
+from jobpilot.enrich.geo import expand
 from jobpilot.migrations import jd_hash, migrate
 from jobpilot.models import JobPosting, Stage
 
@@ -46,12 +47,40 @@ def _content(job: JobPosting) -> dict:
     }
 
 
+def same_place(a: Enrichment | None, b: Enrichment | None) -> bool:
+    """Do two listings of the same role describe overlapping locations?"""
+    if a is None or b is None:
+        return True
+    la, lb = a.location, b.location
+    if la.remote and lb.remote:
+        if "global" in (la.remote_scope, lb.remote_scope):
+            return True
+        return bool(expand(la.remote_regions) & expand(lb.remote_regions))
+    # Compare at city/state level when both sides name one (including names not in our tables:
+    # "Kitsap, WA" vs "New York, NY" must not fall back to "both US").
+    ca = {c.lower() for c in la.cities} | set(la.places)
+    cb = {c.lower() for c in lb.cities} | set(lb.places)
+    if ca and cb:
+        return bool(ca & cb)
+    if la.countries and lb.countries:
+        return bool(set(la.countries) & set(lb.countries))
+    return not (ca or cb or la.countries or lb.countries)  # both unknown: assume same
+
+
 class Store:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, other_city: str = "link"):
+        """other_city: what to do with the same role listed in a different city:
+        'link' (keep it, sibling_of points at the first) or 'drop' (treat as duplicate)."""
+        self.other_city = other_city
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.migrated_from, self.version = migrate(self.db)
+        if self.migrated_from < 6 <= self.version:
+            # Fingerprints changed in v6: re-link rows stored before it. Linking compares
+            # locations, so rows must be enriched first.
+            self.reenrich()
+            self.relink()
 
     def close(self):
         self.db.close()
@@ -113,35 +142,46 @@ class Store:
             {**data, "now": now, "id": job.id},
         )
 
-    def _match(self, job: JobPosting) -> tuple[str, sqlite3.Row] | None:
-        """Classify an existing row with the same fingerprint, most important first:
-        'applied' (you already submitted it), 'duplicate' (open), 'repost' (closed)."""
+    def _match(self, job: JobPosting, data: dict) -> tuple[str, sqlite3.Row] | None:
+        """Classify existing rows with the same role fingerprint, most important first:
+        'applied' (you submitted this role, any city), 'duplicate' (open, same place),
+        'repost' (closed, same place), 'sibling' (same role, another place)."""
         rows = self.db.execute(
-            "SELECT id, stage, is_open, repost_count FROM jobs"
+            "SELECT id, stage, is_open, repost_count, enrich_json, sibling_of FROM jobs"
             " WHERE fingerprint = ? AND duplicate_of IS NULL AND id != ? ORDER BY num DESC",
             (job.fingerprint, job.id),
         ).fetchall()
+        if not rows:
+            return None
+        mine = Enrichment.model_validate_json(data["enrich_json"])
+        here = {r["id"]: same_place(mine, load_enrichment(r)) for r in rows}
         for kind, test in (
             ("applied", lambda r: r["stage"] == Stage.SUBMITTED),
-            ("duplicate", lambda r: r["is_open"]),
-            ("repost", lambda r: not r["is_open"]),
+            ("duplicate", lambda r: r["is_open"] and here[r["id"]]),
+            ("repost", lambda r: not r["is_open"] and here[r["id"]]),
+            ("sibling", lambda r: True),
         ):
             hit = next((r for r in rows if test(r)), None)
             if hit:
+                if kind == "sibling" and self.other_city == "drop" and hit["is_open"]:
+                    return "duplicate", hit
                 return kind, hit
         return None
 
     def _insert(self, job: JobPosting, data: dict, now: str) -> bool:
         """Insert a new row. Returns True if it was recorded as a duplicate."""
-        match = self._match(job)
+        match = self._match(job, data)
         kind, other = match if match else (None, None)
-        extra = {"duplicate_of": None, "repost_of": None, "repost_count": 0, "already_applied": 0}
+        extra = {"duplicate_of": None, "repost_of": None, "repost_count": 0, "already_applied": 0,
+                 "sibling_of": None}
         stage, reasons = Stage.DISCOVERED.value, []
         if kind == "duplicate":
             extra["duplicate_of"] = other["id"]
             stage, reasons = Stage.FILTERED_OUT.value, [f"duplicate of {other['id']}"]
         elif kind == "repost":
             extra.update(repost_of=other["id"], repost_count=other["repost_count"] + 1)
+        elif kind == "sibling":
+            extra["sibling_of"] = other["sibling_of"] or other["id"]  # same role, other city: kept, linked
         elif kind == "applied":
             # Kept as its own row (it may be a fresh req) but out of scoring by default.
             extra["already_applied"] = 1
@@ -217,6 +257,53 @@ class Store:
                                 (enrich(job).model_dump_json(), r["id"]))
         return len(todo)
 
+    # Stages a re-link may still move to FILTERED_OUT. Later stages carry user work.
+    _RELINKABLE = (Stage.DISCOVERED.value, Stage.SHORTLISTED.value, Stage.FILTERED_OUT.value)
+
+    def relink(self) -> dict[str, int]:
+        """Recompute duplicate/sibling links over existing rows, oldest first."""
+        counts = {"duplicate": 0, "sibling": 0}
+        rows = self.db.execute(
+            "SELECT * FROM jobs WHERE duplicate_of IS NULL AND repost_of IS NULL AND already_applied = 0"
+            " ORDER BY num"
+        ).fetchall()
+        roots: dict[str, list[sqlite3.Row]] = {}
+        with self.db:
+            for r in rows:
+                earlier = roots.setdefault(r["fingerprint"], [])
+                mine = load_enrichment(r)
+                same = next((e for e in earlier if same_place(mine, load_enrichment(e))), None)
+                if same is not None and r["stage"] in self._RELINKABLE:
+                    reasons = [f"duplicate of {same['id']}"]
+                    self.db.execute(
+                        "UPDATE jobs SET duplicate_of = ?, sibling_of = NULL, stage = ?, filter_reasons = ?"
+                        " WHERE id = ?", (same["id"], Stage.FILTERED_OUT.value, json.dumps(reasons), r["id"]))
+                    if r["stage"] != Stage.FILTERED_OUT.value:
+                        self._event(r["id"], "stage", r["stage"], Stage.FILTERED_OUT.value, reasons=reasons)
+                    counts["duplicate"] += 1
+                    continue
+                if earlier and r["sibling_of"] is None:
+                    root = earlier[0]["id"]
+                    if self.other_city == "drop" and r["stage"] in self._RELINKABLE:
+                        self.db.execute(
+                            "UPDATE jobs SET duplicate_of = ?, stage = ?, filter_reasons = ? WHERE id = ?",
+                            (root, Stage.FILTERED_OUT.value, json.dumps([f"duplicate of {root}"]), r["id"]))
+                        counts["duplicate"] += 1
+                        continue
+                    self.db.execute("UPDATE jobs SET sibling_of = ? WHERE id = ?", (root, r["id"]))
+                    counts["sibling"] += 1
+                earlier.append(r)
+        return counts
+
+    def set_company_name(self, source: str, slug: str, name: str, name_source: str):
+        with self.db:
+            self.db.execute(
+                "INSERT INTO companies (source, slug, name, name_source, updated_at) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(source, slug) DO UPDATE SET name = excluded.name,"
+                " name_source = excluded.name_source, updated_at = excluded.updated_at",
+                (source, slug, name, name_source, _now()),
+            )
+
     # ---- reads --------------------------------------------------------------
 
     def get(self, ref: str) -> sqlite3.Row | None:
@@ -275,7 +362,7 @@ def row_to_posting(row: sqlite3.Row, with_raw: bool = False) -> JobPosting:
         compensation=row["compensation"] or "",
         url=row["url"] or "",
         apply_url=row["apply_url"] or "",
-        apply_method=row["apply_method"],
+        apply_method=row["apply_method"] or "external",
         posted_at=parse_datetime(row["posted_at"]),
         posted_at_source=row["posted_at_source"] or "",
         raw=json.loads(row["raw"]) if with_raw and row["raw"] else {},

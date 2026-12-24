@@ -95,3 +95,21 @@ def test_jd_edit_creates_version(tmp_path):
     [v] = store.versions("greenhouse:acme:1")
     assert v["description"] == "Version  one"  # the text as last stored
     assert store.events("greenhouse:acme:1", kind="jd_changed")
+
+
+def test_upgrade_to_v6_enriches_before_relinking(tmp_path):
+    """Regression: relinking unenriched rows treated every city as the same place."""
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    migrations._v1_jobs(db)
+    for i, loc in enumerate(["New York, NY", "London, UK"], start=1):
+        db.execute(
+            "INSERT INTO jobs (id, source, company_slug, external_id, company, title, location, raw, fingerprint,"
+            f" stage, first_seen, last_seen) VALUES ('gh:a:{i}', 'greenhouse', 'a', '{i}', 'Acme', 'Data Engineer',"
+            f" '{loc}', '{{}}', 'old{i}', 'shortlisted', 'x', 'x')"
+        )
+    db.commit()
+    db.close()
+    store = Store(path)
+    assert store.get("gh:a:2")["duplicate_of"] is None
+    assert store.get("gh:a:2")["sibling_of"] == "gh:a:1"

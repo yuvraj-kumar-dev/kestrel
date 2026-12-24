@@ -23,10 +23,15 @@ sources:
   #   lever:<company>            e.g. https://jobs.lever.co/palantir          -> lever:palantir
   #   lever:eu:<company>         for companies on Lever's EU instance
   #   ashby:<org>                e.g. https://jobs.ashbyhq.com/openai         -> ashby:openai
+  # Lever and Ashby do not return the company name; add one with =Name, e.g. ashby:openai=OpenAI
   watchlist:
     - greenhouse:stripe
     - lever:palantir
-    - ashby:openai
+    - ashby:openai=OpenAI
+
+dedupe:
+  # The same role listed in another city: link (keep both, linked) or drop (treat as duplicate)
+  other_city: link
 
 llm:
   # Used from phase 2 (scoring and drafting). Any LiteLLM model string.
