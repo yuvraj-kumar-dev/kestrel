@@ -6,6 +6,7 @@ Docs: https://developers.ashbyhq.com/docs/public-job-posting-api
 from __future__ import annotations
 
 from jobpilot.models import ApplyMethod, JobPosting
+from jobpilot.sanitize import sanitize_html, sanitize_text
 from jobpilot.sources.base import Source, prettify_slug
 from jobpilot.textutil import looks_remote, parse_datetime
 
@@ -27,6 +28,8 @@ class AshbySource(Source):
             location = " / ".join(loc for loc in locations if loc)
             workplace = (j.get("workplaceType") or "").lower()
             comp = (j.get("compensation") or {}).get("compensationTierSummary", "") or ""
+            clean = (sanitize_html(j["descriptionHtml"]) if j.get("descriptionHtml")
+                     else sanitize_text(j.get("descriptionPlain")))
             jobs.append(
                 JobPosting(
                     source=self.name,
@@ -39,7 +42,8 @@ class AshbySource(Source):
                     workplace_type=workplace,
                     department=j.get("department", "") or j.get("team", ""),
                     employment_type=j.get("employmentType", ""),
-                    description=(j.get("descriptionPlain") or "").strip(),
+                    description=clean.text,
+                    injection_flags=clean.flags,
                     compensation=comp,
                     url=j.get("jobUrl", ""),
                     apply_url=j.get("applyUrl") or f"{j.get('jobUrl', '')}/application",

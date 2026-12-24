@@ -6,8 +6,9 @@ Slugs may be prefixed with "eu:" for companies hosted on Lever's EU instance.
 from __future__ import annotations
 
 from jobpilot.models import ApplyMethod, JobPosting
+from jobpilot.sanitize import sanitize_html, sanitize_text
 from jobpilot.sources.base import Source, prettify_slug
-from jobpilot.textutil import html_to_text, looks_remote, parse_datetime
+from jobpilot.textutil import looks_remote, parse_datetime
 
 
 def _split(slug: str) -> tuple[str, str]:
@@ -38,10 +39,14 @@ class LeverSource(Source):
             cats = j.get("categories") or {}
             location = cats.get("location", "") or ""
             workplace = (j.get("workplaceType") or "").lower()
-            parts = [j.get("descriptionPlain", "")]
+            # Use the HTML fields, not the *Plain ones: plain text may include hidden elements.
+            parts = [sanitize_html(j.get("description")) if j.get("description")
+                     else sanitize_text(j.get("descriptionPlain"))]
             for lst in j.get("lists") or []:
-                parts.append(f"{lst.get('text', '')}\n{html_to_text(lst.get('content'))}")
-            parts.append(j.get("additionalPlain", ""))
+                body = sanitize_html(lst.get("content"))
+                parts.append(type(body)(f"{sanitize_text(lst.get('text')).text}\n{body.text}", body.flags))
+            parts.append(sanitize_html(j.get("additional")) if j.get("additional")
+                         else sanitize_text(j.get("additionalPlain")))
             jobs.append(
                 JobPosting(
                     source=self.name,
@@ -54,7 +59,8 @@ class LeverSource(Source):
                     workplace_type=workplace if workplace != "unspecified" else "",
                     department=cats.get("team", "") or cats.get("department", ""),
                     employment_type=cats.get("commitment", ""),
-                    description="\n\n".join(p.strip() for p in parts if p and p.strip()),
+                    description="\n\n".join(p.text for p in parts if p.text.strip()),
+                    injection_flags=[f for p in parts for f in p.flags],
                     compensation=_salary(j.get("salaryRange")),
                     url=j.get("hostedUrl", ""),
                     apply_url=j.get("applyUrl") or f"{j.get('hostedUrl', '')}/apply",

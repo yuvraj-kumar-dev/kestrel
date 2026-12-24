@@ -1,28 +1,8 @@
-"""Small text helpers: HTML to plain text, date parsing."""
+"""Small text helpers. HTML to text lives in sanitize.py (parser-based, strips hidden content)."""
 
 from __future__ import annotations
 
-import html
-import re
 from datetime import UTC, datetime
-
-_BLOCK_TAGS = re.compile(r"</?(p|div|br|li|ul|ol|h[1-6]|tr|section)[^>]*>", re.I)
-_ANY_TAG = re.compile(r"<[^>]+>")
-_SPACES = re.compile(r"[ \t\xa0]+")
-_BLANKS = re.compile(r"\n\s*\n+")
-
-
-def html_to_text(raw: str | None) -> str:
-    if not raw:
-        return ""
-    text = html.unescape(raw)  # Greenhouse double-escapes its HTML
-    text = re.sub(r"<li[^>]*>", "\n- ", text, flags=re.I)
-    text = _BLOCK_TAGS.sub("\n", text)
-    text = _ANY_TAG.sub("", text)
-    text = html.unescape(text)
-    text = _SPACES.sub(" ", text)
-    text = "\n".join(line.strip() for line in text.splitlines())
-    return _BLANKS.sub("\n\n", text).strip()
 
 
 def parse_datetime(value) -> datetime | None:

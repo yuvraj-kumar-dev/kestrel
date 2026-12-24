@@ -146,6 +146,11 @@ def _v6_dedupe(db: sqlite3.Connection):
     db.executemany("UPDATE jobs SET fingerprint = ? WHERE id = ?", [(fingerprint(r[1], r[2]), r[0]) for r in rows])
 
 
+def _v7_injection_flags(db: sqlite3.Connection):
+    """Sanitizer findings per job (1.5-09). Filled on the next discover."""
+    _script(db, "ALTER TABLE jobs ADD COLUMN injection_flags TEXT NOT NULL DEFAULT '[]'")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -153,6 +158,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v4_reposts,
     _v5_enrichment,
     _v6_dedupe,
+    _v7_injection_flags,
 ]
 
 LATEST = len(MIGRATIONS)

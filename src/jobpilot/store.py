@@ -15,7 +15,7 @@ from jobpilot.models import JobPosting, Stage
 _CONTENT_COLS = (
     "company", "title", "location", "remote", "workplace_type", "department", "employment_type",
     "description", "compensation", "url", "apply_url", "apply_method", "posted_at", "fingerprint", "raw",
-    "jd_hash", "posted_at_source", "enrich_json",
+    "jd_hash", "posted_at_source", "enrich_json", "injection_flags",
 )
 
 
@@ -44,6 +44,7 @@ def _content(job: JobPosting) -> dict:
         "jd_hash": jd_hash(job.description),
         "posted_at_source": job.posted_at_source,
         "enrich_json": (job.enrichment or enrich(job)).model_dump_json(),
+        "injection_flags": json.dumps(job.injection_flags, ensure_ascii=False),
     }
 
 
@@ -367,6 +368,7 @@ def row_to_posting(row: sqlite3.Row, with_raw: bool = False) -> JobPosting:
         posted_at_source=row["posted_at_source"] or "",
         raw=json.loads(row["raw"]) if with_raw and row["raw"] else {},
         enrichment=None if with_raw else load_enrichment(row),
+        injection_flags=json.loads(row["injection_flags"] or "[]"),
     )
 
 

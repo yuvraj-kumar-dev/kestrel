@@ -56,6 +56,7 @@ class JobPosting(BaseModel):
     posted_at_source: str = ""  # which source field posted_at came from
     raw: dict = Field(default_factory=dict, exclude=True)
     enrichment: Enrichment | None = None
+    injection_flags: list[str] = Field(default_factory=list)  # hidden text removed, instruction-shaped lines
 
     @property
     def id(self) -> str:

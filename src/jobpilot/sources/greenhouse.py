@@ -6,8 +6,9 @@ Docs: https://developers.greenhouse.io/job-board.html
 from __future__ import annotations
 
 from jobpilot.models import ApplyMethod, JobPosting
+from jobpilot.sanitize import sanitize_html
 from jobpilot.sources.base import Source, prettify_slug
-from jobpilot.textutil import html_to_text, looks_remote, parse_datetime
+from jobpilot.textutil import looks_remote, parse_datetime
 
 
 class GreenhouseSource(Source):
@@ -22,6 +23,7 @@ class GreenhouseSource(Source):
             location = (j.get("location") or {}).get("name", "") or ""
             departments = j.get("departments") or []
             hosted = f"https://job-boards.greenhouse.io/{slug}/jobs/{j['id']}"
+            clean = sanitize_html(j.get("content"))
             jobs.append(
                 JobPosting(
                     source=self.name,
@@ -33,7 +35,8 @@ class GreenhouseSource(Source):
                     remote=looks_remote(location),
                     workplace_type="remote" if looks_remote(location) else "",
                     department=departments[0]["name"] if departments else "",
-                    description=html_to_text(j.get("content")),
+                    description=clean.text,
+                    injection_flags=clean.flags,
                     url=j.get("absolute_url") or hosted,
                     # Always apply through the hosted form, which our submitter knows,
                     # not the company's custom careers page.

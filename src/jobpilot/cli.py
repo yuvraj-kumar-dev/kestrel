@@ -196,6 +196,11 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
     status = "open" if r["is_open"] else f"CLOSED {r['closed_at'][:10]}"
     console.print(f"Posted: {r['posted_at']}   Stage: {r['stage']}   Listing: {status}"
                   + (f" (reopened {r['reopened_count']}x)" if r["reopened_count"] else ""))
+    flags = json.loads(r["injection_flags"] or "[]")
+    if flags:
+        console.print(f"[bold red]Sanitizer flagged {len(flags)} item(s) in this posting:[/bold red]")
+        for f in flags[:10]:
+            console.print(f"  [red]![/red] {f}", markup=False)
     if r["repost_of"]:
         console.print(f"[yellow]Repost[/yellow] #{r['repost_count']} of {r['repost_of']}")
     if r["already_applied"]:
