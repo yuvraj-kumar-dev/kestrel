@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import re
 
-from jobpilot.models import ApplyMethod, JobPosting
-from jobpilot.sanitize import sanitize_html
-from jobpilot.sources.base import Source, prettify_slug
-from jobpilot.textutil import looks_remote, parse_datetime
+from kestrel.models import ApplyMethod, JobPosting
+from kestrel.sanitize import sanitize_html
+from kestrel.sources.base import Source, prettify_slug
+from kestrel.textutil import looks_remote, parse_datetime
 
 _MODE_ONLY = re.compile(r"^\s*((hybrid|in-?office|on-?site|distributed|remote|flexible)\s*[;,/]?\s*)+$", re.I)
 

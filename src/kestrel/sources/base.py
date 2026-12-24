@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from jobpilot.http import RetryingClient
-from jobpilot.models import JobPosting
+from kestrel.http import RetryingClient
+from kestrel.models import JobPosting
 
 
 class BoardNotFound(Exception):

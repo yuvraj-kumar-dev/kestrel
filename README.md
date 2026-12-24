@@ -1,4 +1,4 @@
-# jobpilot
+# kestrel
 
 A local-first job search pipeline: discover → filter → score → tailor → **you approve** → apply.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it.
@@ -9,14 +9,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it
 
 ```bash
 uv sync
-uv run jobpilot init                 # creates jobpilot.yaml and data/profile/master.yaml
+uv run kestrel init                 # creates kestrel.yaml and data/profile/master.yaml
 # edit data/profile/master.yaml -> preferences (titles, locations, ...)
-uv run jobpilot watch find Stripe Linear "Hugging Face"   # find each company's ATS board
-uv run jobpilot watch add greenhouse:airbnb lever:palantir ashby:ramp
-uv run jobpilot discover             # fetch boards, store, apply filters
-uv run jobpilot jobs                 # shortlisted jobs
-uv run jobpilot show 42              # full posting
-uv run jobpilot stats                # counts and top filter reasons
+uv run kestrel watch find Stripe Linear "Hugging Face"   # find each company's ATS board
+uv run kestrel watch add greenhouse:airbnb lever:palantir ashby:ramp
+uv run kestrel discover             # fetch boards, store, apply filters
+uv run kestrel jobs                 # shortlisted jobs
+uv run kestrel show 42              # full posting
+uv run kestrel stats                # counts and top filter reasons
 ```
 
 ### Finding a company's board
@@ -35,6 +35,8 @@ By hand:
 | `channable.recruitee.com` | `recruitee:channable` |
 | `apply.workable.com/huggingface` | `workable:huggingface` |
 | `acme.jobs.personio.de` | `personio:acme` |
+
+> Renamed from `jobpilot`. Old workspaces keep working: `jobpilot.yaml` and `data/jobpilot.db` are renamed to `kestrel.yaml` and `data/kestrel.db` the first time you run a command, and `JOBPILOT_HOME` is still read.
 
 ## Commands
 
@@ -55,13 +57,13 @@ By hand:
 
 ### Preferences
 
-Set them in the `preferences` block of `data/profile/master.yaml`. Unknown keys are an error, so a typo can't silently turn a filter off. Besides titles and locations, you can set `home_country`, `remote_regions` (e.g. `[US]` or `[EU, GB]`), `salary_floor` with `salary_currency` and `salary_unknown_policy`, `needs_sponsorship`, `exclude_clearance`, and a `seniority_min`/`seniority_max` band. Every rejected job records the reason (`jobpilot show <#>`).
+Set them in the `preferences` block of `data/profile/master.yaml`. Unknown keys are an error, so a typo can't silently turn a filter off. Besides titles and locations, you can set `home_country`, `remote_regions` (e.g. `[US]` or `[EU, GB]`), `salary_floor` with `salary_currency` and `salary_unknown_policy`, `needs_sponsorship`, `exclude_clearance`, and a `seniority_min`/`seniority_max` band. Every rejected job records the reason (`kestrel show <#>`).
 
 ### How dedupe works
 
-A role's fingerprint is its normalized company and title. The same role in an overlapping place is a **duplicate**. In another city, it is a **sibling** (kept and linked; set `dedupe.other_city: drop` in `jobpilot.yaml` to drop it instead). A closed role that reappears under a new ID is a **repost**. A role you already submitted is flagged **already applied**.
+A role's fingerprint is its normalized company and title. The same role in an overlapping place is a **duplicate**. In another city, it is a **sibling** (kept and linked; set `dedupe.other_city: drop` in `kestrel.yaml` to drop it instead). A closed role that reappears under a new ID is a **repost**. A role you already submitted is flagged **already applied**.
 
-Personal data (`data/`, `jobpilot.yaml`) is gitignored.
+Personal data (`data/`, `kestrel.yaml`) is gitignored.
 
 ## Tests
 

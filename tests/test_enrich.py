@@ -6,13 +6,13 @@ Stripe, Airbnb, Ramp, OpenAI and Palantir boards). SYNTHETIC ones cover phrasing
 
 import pytest
 
-from jobpilot.enrich import enrich
-from jobpilot.enrich.comp import parse_comp_text
-from jobpilot.enrich.eligibility import extract_clearance, extract_seniority, extract_sponsorship
-from jobpilot.enrich.location import parse_location
-from jobpilot.sources.ashby import AshbySource
-from jobpilot.sources.greenhouse import GreenhouseSource
-from jobpilot.sources.lever import LeverSource
+from kestrel.enrich import enrich
+from kestrel.enrich.comp import parse_comp_text
+from kestrel.enrich.eligibility import extract_clearance, extract_seniority, extract_sponsorship
+from kestrel.enrich.location import parse_location
+from kestrel.sources.ashby import AshbySource
+from kestrel.sources.greenhouse import GreenhouseSource
+from kestrel.sources.lever import LeverSource
 
 # (location string, workplace_type, expected cities, countries, remote, remote_regions)   all REAL strings
 LOCATIONS = [

@@ -2,11 +2,11 @@
 
 import pytest
 
-from jobpilot.sources.greenhouse import GreenhouseSource
-from jobpilot.sources.recruitee import RecruiteeSource
-from jobpilot.sources.workable import WorkableSource
-from jobpilot.store import Store
-from jobpilot.urls import resolve_url
+from kestrel.sources.greenhouse import GreenhouseSource
+from kestrel.sources.recruitee import RecruiteeSource
+from kestrel.sources.workable import WorkableSource
+from kestrel.store import Store
+from kestrel.urls import resolve_url
 
 U = "0d6b4e2a-6f1c-4a8e-9b3d-2f5e7c9a1b4d"
 

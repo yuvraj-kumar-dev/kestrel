@@ -37,7 +37,7 @@ _MODE_WORDS = re.compile(r"^\s*(remote|hybrid|on-?site|in-?office|flexible|wfh|f
 def _drop_bracket(inner: str) -> bool:
     """Brackets often carry role identity ("(French-speaking)", "(Enterprise)"): drop only
     locations, work modes and req codes."""
-    from jobpilot.enrich.location import parse_location
+    from kestrel.enrich.location import parse_location
 
     if _MODE_WORDS.match(inner) or _REQ_CODE.fullmatch(inner.strip()):
         return True

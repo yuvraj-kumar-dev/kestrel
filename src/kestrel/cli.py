@@ -1,4 +1,4 @@
-"""jobpilot command line."""
+"""kestrel command line."""
 
 from __future__ import annotations
 
@@ -12,14 +12,14 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from jobpilot import pipeline
-from jobpilot.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
-from jobpilot.models import Stage
-from jobpilot.profile import validate_profile
-from jobpilot.resolver import find_companies
-from jobpilot.sources import SOURCES, parse_board_ref
-from jobpilot.store import Store, load_enrichment
-from jobpilot.urls import parse_ats_url, resolve_url
+from kestrel import pipeline
+from kestrel.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
+from kestrel.models import Stage
+from kestrel.profile import validate_profile
+from kestrel.resolver import find_companies
+from kestrel.sources import SOURCES, parse_board_ref
+from kestrel.store import Store, load_enrichment
+from kestrel.urls import parse_ats_url, resolve_url
 
 app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every submission.",
                   no_args_is_help=True)
@@ -50,7 +50,7 @@ def _open() -> tuple[Workspace, Store]:
 
 @app.command()
 def init(path: Path = typer.Argument(Path("."), help="Folder to set up.")):
-    """Create jobpilot.yaml and a master profile template."""
+    """Create kestrel.yaml and a master profile template."""
     path.mkdir(parents=True, exist_ok=True)
     created = init_workspace(path.resolve())
     for p in created:
@@ -58,7 +58,7 @@ def init(path: Path = typer.Argument(Path("."), help="Folder to set up.")):
     if not created:
         console.print("Already set up; nothing changed.")
     console.print("\nNext: fill in [bold]data/profile/master.yaml[/bold] (at least `preferences`), "
-                  "edit the watchlist in [bold]jobpilot.yaml[/bold], then run [bold]jobpilot discover[/bold].")
+                  "edit the watchlist in [bold]kestrel.yaml[/bold], then run [bold]kestrel discover[/bold].")
 
 
 @watch_app.command("list")
@@ -109,7 +109,7 @@ def _resolve_and_add(ws: Workspace, store: Store, names: list[str], yes: bool) -
         hits = results[name]
         if not hits:
             console.print(f"[yellow]{name}[/yellow]: no board found on {', '.join(SOURCES)}. "
-                          "Try `jobpilot watch from-url <careers URL>`.")
+                          "Try `kestrel watch from-url <careers URL>`.")
             continue
         for h in hits:
             console.print(f"  {name}: [bold]{h.board}[/bold]  {h.job_count} open jobs"
@@ -153,7 +153,7 @@ def watch_from_url(urls: list[str] = typer.Argument(..., help="Careers page or j
         console.print(f"  {url} -> [bold]{ref.board}[/bold]")
     if refs:
         current = _add_to_watchlist(ws, refs)
-        console.print(f"Watchlist now has {len(current)} boards. Run `jobpilot discover`.")
+        console.print(f"Watchlist now has {len(current)} boards. Run `kestrel discover`.")
 
 
 @watch_app.command("import")
@@ -195,7 +195,7 @@ def profile_validate():
     """Check master.yaml: schema, unique fact ids, evidence links, dates."""
     ws, _ = _open()
     if not ws.profile_path.exists():
-        console.print(f"[red]No profile at {ws.profile_path}. Run `jobpilot init`.[/red]")
+        console.print(f"[red]No profile at {ws.profile_path}. Run `kestrel init`.[/red]")
         raise typer.Exit(1)
     report = validate_profile(ws.load_profile())
     for e in report.errors:
@@ -283,7 +283,7 @@ def jobs(
 
 
 @app.command()
-def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or full id.")):
+def show(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`, or full id.")):
     """Show one job in full."""
     _, store = _open()
     r = store.get(ref)
@@ -356,7 +356,7 @@ def doctor():
         problems += 0 if ok or warn else 1
         console.print(f"{tag}  {text}")
 
-    line(True, f"config {ws.root / 'jobpilot.yaml'}")
+    line(True, f"config {ws.root / 'kestrel.yaml'}")
     bad_refs = []
     for ref in ws.watchlist:
         try:
@@ -371,7 +371,7 @@ def doctor():
         line(False, str(exc))
     report = validate_profile(ws.load_profile())
     line(report.ok, "profile complete" if report.ok else
-         f"profile has {len(report.errors)} error(s); run `jobpilot profile validate`", warn=True)
+         f"profile has {len(report.errors)} error(s); run `kestrel profile validate`", warn=True)
     line(True, f"database {ws.db_path} (schema v{store.version})")
 
     health = store.board_health()
@@ -386,7 +386,7 @@ def doctor():
         line(ok, f"board {h['source']}:{h['slug']}: {detail}", warn=h["status"] in ("erroring", "emptied"))
     never = watched - {h["slug"] for h in health}
     if never:
-        line(False, f"never fetched: {', '.join(sorted(never))} (run `jobpilot discover`)", warn=True)
+        line(False, f"never fetched: {', '.join(sorted(never))} (run `kestrel discover`)", warn=True)
     console.print("\nAll checks passed." if not problems else f"\n{problems} problem(s).")
     store.close()
     raise typer.Exit(1 if problems else 0)

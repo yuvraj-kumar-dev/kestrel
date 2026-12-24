@@ -2,9 +2,9 @@
 
 import pytest
 
-from jobpilot.sources.ashby import AshbySource
-from jobpilot.sources.greenhouse import GreenhouseSource
-from jobpilot.sources.lever import LeverSource
+from kestrel.sources.ashby import AshbySource
+from kestrel.sources.greenhouse import GreenhouseSource
+from kestrel.sources.lever import LeverSource
 
 CASES = [
     (GreenhouseSource(), "stripe", "greenhouse_stripe.json"),

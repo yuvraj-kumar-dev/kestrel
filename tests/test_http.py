@@ -4,9 +4,9 @@ import time
 import httpx
 import pytest
 
-from jobpilot.http import RetryingClient
-from jobpilot.sources import fetch_watchlist
-from jobpilot.store import Store
+from kestrel.http import RetryingClient
+from kestrel.sources import fetch_watchlist
+from kestrel.store import Store
 from tests.test_sources import GH
 
 
@@ -103,14 +103,14 @@ def test_board_health_tracking(tmp_path):
 
 
 def test_discover_records_health(tmp_path, monkeypatch):
-    from jobpilot import pipeline
-    from jobpilot.config import init_workspace, load_workspace
+    from kestrel import pipeline
+    from kestrel.config import init_workspace, load_workspace
 
     init_workspace(tmp_path)
     ws = load_workspace(tmp_path)
 
     def fake_fetch(refs):
-        from jobpilot.sources import FetchReport
+        from kestrel.sources import FetchReport
         return FetchReport(jobs=[], per_board={"greenhouse:ok": 0}, errors={"lever:gone": "board not found"})
 
     monkeypatch.setattr(pipeline, "fetch_watchlist", fake_fetch)

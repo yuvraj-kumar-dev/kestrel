@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 from pydantic import ValidationError
 
-from jobpilot.models import Preferences
+from kestrel.models import Preferences
 
-CONFIG_NAME = "jobpilot.yaml"
+CONFIG_NAME = "kestrel.yaml"
 
 DEFAULT_CONFIG = """\
-# jobpilot configuration. Personal data lives under data_dir (gitignored).
+# kestrel configuration. Personal data lives under data_dir (gitignored).
 data_dir: data
 
 sources:
@@ -122,7 +123,7 @@ class Workspace:
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "jobpilot.db"
+        return self.data_dir / "kestrel.db"
 
     @property
     def profile_path(self) -> Path:
@@ -169,18 +170,46 @@ class NotInitialized(Exception):
     pass
 
 
+# The tool was called jobpilot before it was renamed; workspaces made then are moved over on first use.
+LEGACY_CONFIG_NAME = "jobpilot.yaml"
+LEGACY_DB_NAME = "jobpilot.db"
+
+
 def find_root(start: Path | None = None) -> Path:
-    if env := os.environ.get("JOBPILOT_HOME"):
+    if env := os.environ.get("KESTREL_HOME") or os.environ.get("JOBPILOT_HOME"):
         return Path(env)
     here = (start or Path.cwd()).resolve()
     for d in (here, *here.parents):
-        if (d / CONFIG_NAME).exists():
+        if (d / CONFIG_NAME).exists() or (d / LEGACY_CONFIG_NAME).exists():
             return d
-    raise NotInitialized(f"No {CONFIG_NAME} found. Run `jobpilot init` first.")
+    raise NotInitialized(f"No {CONFIG_NAME} found. Run `kestrel init` first.")
+
+
+def migrate_legacy_names(root: Path) -> list[str]:
+    """Rename jobpilot.yaml and data/jobpilot.db (with its -wal/-shm files) to the kestrel names."""
+    moved = []
+    old_cfg, new_cfg = root / LEGACY_CONFIG_NAME, root / CONFIG_NAME
+    if old_cfg.exists() and not new_cfg.exists():
+        old_cfg.rename(new_cfg)
+        moved.append(f"{LEGACY_CONFIG_NAME} -> {CONFIG_NAME}")
+    if new_cfg.exists():
+        config = yaml.safe_load(new_cfg.read_text(encoding="utf-8")) or {}
+        data_dir = root / config.get("data_dir", "data")
+        old_db, new_db = data_dir / LEGACY_DB_NAME, data_dir / "kestrel.db"
+        if old_db.exists() and not new_db.exists():
+            for suffix in ("", "-wal", "-shm"):
+                src = data_dir / (LEGACY_DB_NAME + suffix)
+                if src.exists():
+                    src.rename(data_dir / ("kestrel.db" + suffix))
+            moved.append(f"{LEGACY_DB_NAME} -> kestrel.db")
+    if moved:
+        print(f"kestrel: renamed old jobpilot files in {root}: " + ", ".join(moved), file=sys.stderr)
+    return moved
 
 
 def load_workspace(start: Path | None = None) -> Workspace:
     root = find_root(start)
+    migrate_legacy_names(root)
     config = yaml.safe_load((root / CONFIG_NAME).read_text(encoding="utf-8")) or {}
     return Workspace(root=root, config=config)
 

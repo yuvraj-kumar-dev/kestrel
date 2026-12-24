@@ -119,7 +119,7 @@ def _v4_reposts(db: sqlite3.Connection):
 
 
 def _v5_enrichment(db: sqlite3.Connection):
-    """Deterministic eligibility fields (1.5-07). Filled on the next discover or `jobpilot enrich`."""
+    """Deterministic eligibility fields (1.5-07). Filled on the next discover or `kestrel enrich`."""
     _script(db, """
     ALTER TABLE jobs ADD COLUMN posted_at_source TEXT;
     ALTER TABLE jobs ADD COLUMN enrich_json TEXT
@@ -129,7 +129,7 @@ def _v5_enrichment(db: sqlite3.Connection):
 def _v6_dedupe(db: sqlite3.Connection):
     """Fingerprint = normalized (company, title); same role in another city is linked via
     sibling_of; companies table holds display names (1.5-08)."""
-    from jobpilot.normalize import fingerprint  # frozen semantics: v6 fingerprints
+    from kestrel.normalize import fingerprint  # frozen semantics: v6 fingerprints
 
     _script(db, """
     ALTER TABLE jobs ADD COLUMN sibling_of TEXT;
@@ -196,7 +196,7 @@ def migrate(db: sqlite3.Connection) -> tuple[int, int]:
     """Bring the database to the latest version. Returns (from_version, to_version)."""
     start = db.execute("PRAGMA user_version").fetchone()[0]
     if start > LATEST:
-        raise RuntimeError(f"Database is version {start}, newer than this jobpilot ({LATEST}). Upgrade jobpilot.")
+        raise RuntimeError(f"Database is version {start}, newer than this kestrel ({LATEST}). Upgrade kestrel.")
     saved, db.isolation_level = db.isolation_level, None  # manual transaction control
     try:
         for version in range(start + 1, LATEST + 1):

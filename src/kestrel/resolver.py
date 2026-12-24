@@ -8,10 +8,10 @@ from dataclasses import dataclass
 
 import httpx
 
-from jobpilot.http import RetryingClient
-from jobpilot.normalize import _COMPANY_SUFFIX
-from jobpilot.sources import SOURCES
-from jobpilot.sources.base import BoardNotFound, Source
+from kestrel.http import RetryingClient
+from kestrel.normalize import _COMPANY_SUFFIX
+from kestrel.sources import SOURCES
+from kestrel.sources.base import BoardNotFound, Source
 
 
 @dataclass

@@ -5,10 +5,10 @@ Slugs may be prefixed with "eu:" for companies hosted on Lever's EU instance.
 
 from __future__ import annotations
 
-from jobpilot.models import ApplyMethod, JobPosting
-from jobpilot.sanitize import sanitize_html, sanitize_text
-from jobpilot.sources.base import Source, prettify_slug
-from jobpilot.textutil import looks_remote, parse_datetime
+from kestrel.models import ApplyMethod, JobPosting
+from kestrel.sanitize import sanitize_html, sanitize_text
+from kestrel.sources.base import Source, prettify_slug
+from kestrel.textutil import looks_remote, parse_datetime
 
 
 def _split(slug: str) -> tuple[str, str]:

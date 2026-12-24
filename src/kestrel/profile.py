@@ -12,7 +12,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from jobpilot.models import Preferences
+from kestrel.models import Preferences
 
 FACT_MAX_CHARS = 220
 _DATE = re.compile(r"^(\d{4})(?:-(0[1-9]|1[0-2]))?$")

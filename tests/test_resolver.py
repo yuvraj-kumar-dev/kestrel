@@ -2,8 +2,8 @@ import httpx
 import yaml
 from typer.testing import CliRunner
 
-from jobpilot.http import RetryingClient
-from jobpilot.resolver import find_company, slug_candidates
+from kestrel.http import RetryingClient
+from kestrel.resolver import find_company, slug_candidates
 from tests.test_sources import ASHBY, GH, LEVER
 
 # Recorded shapes (2026-12-24): unknown boards answer 404 on Greenhouse, Ashby and Workable,
@@ -53,8 +53,8 @@ def test_miss():
 
 
 def test_cli_find_and_import(tmp_path, monkeypatch):
-    from jobpilot import cli
-    from jobpilot.config import init_workspace
+    from kestrel import cli
+    from kestrel.config import init_workspace
 
     init_workspace(tmp_path)
     monkeypatch.chdir(tmp_path)
@@ -69,7 +69,7 @@ def test_cli_find_and_import(tmp_path, monkeypatch):
                                             encoding="utf-8")
     res = runner.invoke(cli.app, ["watch", "import", "companies.csv", "--yes"])
     assert res.exit_code == 0, res.output
-    watchlist = yaml.safe_load((tmp_path / "jobpilot.yaml").read_text(encoding="utf-8"))["sources"]["watchlist"]
+    watchlist = yaml.safe_load((tmp_path / "kestrel.yaml").read_text(encoding="utf-8"))["sources"]["watchlist"]
     assert "lever:hugging-face=Hugging Face" in watchlist
     assert "lever:palantir=Palantir" in watchlist
     assert "greenhouse:acme" in watchlist and "ashby:acme=Acme" not in watchlist  # --yes adds the best only

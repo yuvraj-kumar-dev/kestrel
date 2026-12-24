@@ -7,10 +7,10 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from jobpilot.enrich import ENRICH_VERSION, Enrichment, enrich
-from jobpilot.enrich.geo import expand
-from jobpilot.migrations import jd_hash, migrate
-from jobpilot.models import JobPosting, Stage
+from kestrel.enrich import ENRICH_VERSION, Enrichment, enrich
+from kestrel.enrich.geo import expand
+from kestrel.migrations import jd_hash, migrate
+from kestrel.models import JobPosting, Stage
 
 _CONTENT_COLS = (
     "company", "title", "location", "remote", "workplace_type", "department", "employment_type",
@@ -429,7 +429,7 @@ class Store:
 
 
 def row_to_posting(row: sqlite3.Row, with_raw: bool = False) -> JobPosting:
-    from jobpilot.textutil import parse_datetime
+    from kestrel.textutil import parse_datetime
 
     return JobPosting(
         source=row["source"],

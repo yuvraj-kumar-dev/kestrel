@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from jobpilot.enrich.geo import US_STATES, resolve_place
+from kestrel.enrich.geo import US_STATES, resolve_place
 
 _NOISE = {"n/a", "na", "location", "locations", "multiple locations", "various", "hq", "headquarters", "tbd"}
 _SEGMENT_SPLIT = re.compile(r"\s*(?:/|;|:|\||\(|\)|\bor\b|\band\b|&|•|\n)\s*", re.I)

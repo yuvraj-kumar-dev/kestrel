@@ -1,11 +1,11 @@
 import httpx
 import pytest
 
-from jobpilot.models import ApplyMethod
-from jobpilot.sources import fetch_watchlist, parse_board_ref
-from jobpilot.sources.ashby import AshbySource
-from jobpilot.sources.greenhouse import GreenhouseSource
-from jobpilot.sources.lever import LeverSource
+from kestrel.models import ApplyMethod
+from kestrel.sources import fetch_watchlist, parse_board_ref
+from kestrel.sources.ashby import AshbySource
+from kestrel.sources.greenhouse import GreenhouseSource
+from kestrel.sources.lever import LeverSource
 
 GH = {"jobs": [{
     "id": 123, "title": " Data Engineer ", "company_name": "Stripe",
@@ -104,7 +104,7 @@ def test_greenhouse_mode_only_location_uses_offices():
     [job] = GreenhouseSource().parse("cloudflare", payload)
     assert job.location == "Hybrid: Austin, TX, United States / London, United Kingdom"
     assert job.workplace_type == "hybrid" and not job.remote
-    from jobpilot.enrich import enrich
+    from kestrel.enrich import enrich
     assert enrich(job).location.countries == ["US", "GB"]
     [dist] = GreenhouseSource().parse("cloudflare", {"jobs": [{**GH["jobs"][0], "location": {"name": "Distributed"}}]})
     assert dist.remote

@@ -7,16 +7,16 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from jobpilot.http import RetryingClient
-from jobpilot.models import JobPosting
-from jobpilot.sources.ashby import AshbySource
-from jobpilot.sources.base import BoardNotFound, Source
-from jobpilot.sources.greenhouse import GreenhouseSource
-from jobpilot.sources.lever import LeverSource
-from jobpilot.sources.personio import PersonioSource
-from jobpilot.sources.recruitee import RecruiteeSource
-from jobpilot.sources.smartrecruiters import SmartRecruitersSource
-from jobpilot.sources.workable import WorkableSource
+from kestrel.http import RetryingClient
+from kestrel.models import JobPosting
+from kestrel.sources.ashby import AshbySource
+from kestrel.sources.base import BoardNotFound, Source
+from kestrel.sources.greenhouse import GreenhouseSource
+from kestrel.sources.lever import LeverSource
+from kestrel.sources.personio import PersonioSource
+from kestrel.sources.recruitee import RecruiteeSource
+from kestrel.sources.smartrecruiters import SmartRecruitersSource
+from kestrel.sources.workable import WorkableSource
 
 SOURCES: dict[str, Source] = {s.name: s for s in (
     GreenhouseSource(), LeverSource(), AshbySource(),

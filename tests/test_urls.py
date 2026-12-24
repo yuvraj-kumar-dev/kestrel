@@ -1,6 +1,6 @@
 import pytest
 
-from jobpilot.urls import parse_ats_url
+from kestrel.urls import parse_ats_url
 
 CASES = [
     # (url, source, slug, job id)

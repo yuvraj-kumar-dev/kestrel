@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 
-from jobpilot.enrich import Enrichment, enrich
-from jobpilot.enrich.geo import CITY_ALIASES, COUNTRIES, expand, resolve_place
-from jobpilot.models import SENIORITY_RANK, FilterResult, JobPosting, Preferences
+from kestrel.enrich import Enrichment, enrich
+from kestrel.enrich.geo import CITY_ALIASES, COUNTRIES, expand, resolve_place
+from kestrel.models import SENIORITY_RANK, FilterResult, JobPosting, Preferences
 
 
 def _has_term(text: str, term: str) -> bool:

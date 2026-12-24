@@ -8,10 +8,10 @@ Terms: public widget API meant for embedding a company's jobs on its own site.
 
 from __future__ import annotations
 
-from jobpilot.models import ApplyMethod, JobPosting
-from jobpilot.sanitize import sanitize_html
-from jobpilot.sources.base import Source, prettify_slug
-from jobpilot.textutil import parse_datetime
+from kestrel.models import ApplyMethod, JobPosting
+from kestrel.sanitize import sanitize_html
+from kestrel.sources.base import Source, prettify_slug
+from kestrel.textutil import parse_datetime
 
 
 class WorkableSource(Source):

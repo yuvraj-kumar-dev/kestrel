@@ -1,8 +1,8 @@
 import pytest
 import yaml
 
-from jobpilot.config import MASTER_TEMPLATE, ProfileError, init_workspace, load_workspace
-from jobpilot.models import Preferences
+from kestrel.config import MASTER_TEMPLATE, ProfileError, init_workspace, load_workspace
+from kestrel.models import Preferences
 
 
 def test_every_template_key_is_a_real_field():

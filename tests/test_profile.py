@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from jobpilot.config import MASTER_TEMPLATE
-from jobpilot.profile import validate_profile
+from kestrel.config import MASTER_TEMPLATE
+from kestrel.profile import validate_profile
 
 VALID = yaml.safe_load((Path(__file__).parent / "fixtures" / "profiles" / "valid.yaml").read_text(encoding="utf-8"))
 
@@ -77,3 +77,21 @@ def test_yaml_numeric_and_date_values_are_accepted():
     report = validate_profile(p)
     assert report.ok, report.errors
     assert report.profile.experience[0].start == "2022-03"
+
+
+def test_legacy_jobpilot_workspace_is_renamed(tmp_path, monkeypatch, capsys):
+    from kestrel.config import load_workspace
+
+    monkeypatch.delenv("KESTREL_HOME", raising=False)
+    monkeypatch.delenv("JOBPILOT_HOME", raising=False)
+    (tmp_path / "jobpilot.yaml").write_text("data_dir: data\n", encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "jobpilot.db").write_bytes(b"db")
+    (tmp_path / "data" / "jobpilot.db-wal").write_bytes(b"wal")
+    ws = load_workspace(tmp_path)
+    assert ws.root == tmp_path
+    assert (tmp_path / "kestrel.yaml").exists() and not (tmp_path / "jobpilot.yaml").exists()
+    assert ws.db_path.read_bytes() == b"db"
+    assert (tmp_path / "data" / "kestrel.db-wal").exists()
+    assert "renamed old jobpilot files" in capsys.readouterr().err
+    assert load_workspace(tmp_path).root == tmp_path  # second run: nothing left to move

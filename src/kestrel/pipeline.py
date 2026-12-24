@@ -6,12 +6,12 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from jobpilot.config import Workspace
-from jobpilot.filters import apply_filters
-from jobpilot.http import RetryingClient
-from jobpilot.models import Stage
-from jobpilot.sources import SOURCES, board_name, fetch_watchlist, parse_board_ref
-from jobpilot.store import Store, row_to_posting
+from kestrel.config import Workspace
+from kestrel.filters import apply_filters
+from kestrel.http import RetryingClient
+from kestrel.models import Stage
+from kestrel.sources import SOURCES, board_name, fetch_watchlist, parse_board_ref
+from kestrel.store import Store, row_to_posting
 
 
 @dataclass

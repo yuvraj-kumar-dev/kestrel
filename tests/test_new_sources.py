@@ -5,13 +5,13 @@ from pathlib import Path
 import httpx
 import pytest
 
-from jobpilot.enrich import enrich
-from jobpilot.http import RetryingClient
-from jobpilot.models import ApplyMethod
-from jobpilot.sources.personio import PersonioSource
-from jobpilot.sources.recruitee import RecruiteeSource
-from jobpilot.sources.smartrecruiters import SmartRecruitersSource
-from jobpilot.sources.workable import WorkableSource
+from kestrel.enrich import enrich
+from kestrel.http import RetryingClient
+from kestrel.models import ApplyMethod
+from kestrel.sources.personio import PersonioSource
+from kestrel.sources.recruitee import RecruiteeSource
+from kestrel.sources.smartrecruiters import SmartRecruitersSource
+from kestrel.sources.workable import WorkableSource
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -90,7 +90,7 @@ def test_personio_xml():
     (RecruiteeSource(), 404), (WorkableSource(), 404), (PersonioSource(), 404),
 ])
 def test_unknown_boards_raise_not_found(source, status):
-    from jobpilot.sources.base import BoardNotFound
+    from kestrel.sources.base import BoardNotFound
 
     client = RetryingClient(httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(status))))
     with pytest.raises(BoardNotFound):
@@ -98,7 +98,7 @@ def test_unknown_boards_raise_not_found(source, status):
 
 
 def test_smartrecruiters_empty_counts_as_missing_for_resolver():
-    from jobpilot.resolver import _probe
+    from kestrel.resolver import _probe
 
     client = RetryingClient(httpx.Client(transport=httpx.MockTransport(
         lambda r: httpx.Response(200, json={"totalFound": 0, "content": []}))))
@@ -108,7 +108,7 @@ def test_smartrecruiters_empty_counts_as_missing_for_resolver():
 def test_list_refresh_keeps_hydrated_description(tmp_path, fixture):
     """Regression: each discover re-listed SmartRecruiters jobs without descriptions, wiping the
     hydrated text and logging a bogus JD change."""
-    from jobpilot.store import Store
+    from kestrel.store import Store
 
     src = SmartRecruitersSource()
     store = Store(tmp_path / "t.db")

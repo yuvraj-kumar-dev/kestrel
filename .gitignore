@@ -7,4 +7,5 @@ dist/
 
 # personal data: profile, drafts, database
 data/
+kestrel.yaml
 jobpilot.yaml

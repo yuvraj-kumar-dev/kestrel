@@ -1,4 +1,4 @@
-# jobpilot: competitive analysis and Stage 1.5 / Stage 2 plan
+# kestrel: competitive analysis and Stage 1.5 / Stage 2 plan
 
 Written 2026-12-24 for the coding agent working on this repo. Read it with [ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -16,7 +16,7 @@ In both, most guarantees depend on the LLM following long prompts: honesty, scor
 - ai-job-search's SECURITY.md: "It is not a sandbox."
 - career-ops: the CV faithfulness gate is still not fail-closed (open issue #1411). Its scoring is "holistic judgment… no arithmetic formula."
 
-**jobpilot's edge is to be a real engine.** Use deterministic code wherever possible and an LLM only where needed. Enforce every guarantee in code and tests. Expose it to any agent over MCP, and also run it standalone with any model, including a free local one. Our moat is the things a prompt library cannot do well:
+**kestrel's edge is to be a real engine.** Use deterministic code wherever possible and an LLM only where needed. Enforce every guarantee in code and tests. Expose it to any agent over MCP, and also run it standalone with any model, including a free local one. Our moat is the things a prompt library cannot do well:
 - reproducible scores
 - a fail-closed fact verifier
 - a database with history (reposts, ghost jobs, funnel analytics, outcome-based calibration)
@@ -73,9 +73,9 @@ Sources: each repo's README, AGENTS.md / CLAUDE.md, SECURITY.md and issues pages
    - #785: the injection guard leaks hidden text
 5. Anthropic only. No notifications, no numeric scoring, no auto-apply.
 
-### 2.3 What both do better than jobpilot today (be honest about this)
+### 2.3 What both do better than kestrel today (be honest about this)
 
-| Capability | career-ops | ai-job-search | jobpilot now |
+| Capability | career-ops | ai-job-search | kestrel now |
 |---|---|---|---|
 | Onboarding from an existing CV | ✅ cv-ingest | ✅ /setup (CV, paste or interview) | ❌ hand-written YAML |
 | Job scoring | ✅ | ✅ | ❌ (Stage 2) |
@@ -131,15 +131,15 @@ Sources: each repo's README, AGENTS.md / CLAUDE.md, SECURITY.md and issues pages
 
 | # | Problem | Where | Effect |
 |---|---|---|---|
-| B1 | `salary_floor` sits in the profile template but **not in `Preferences`**. Unknown keys are dropped silently, so typos in preferences are also ignored with no warning. | [config.py:132](../src/jobpilot/config.py#L132), [models.py:69-79](../src/jobpilot/models.py#L69-L79) | User believes a salary filter is active when it is not |
-| B2 | A new posting whose fingerprint matches a **CLOSED or SUBMITTED** job is marked `duplicate` and filtered out. The dupe query ignores stage. | [store.py:107](../src/jobpilot/store.py#L107) | Real reposts vanish. A repost of a role you already applied to is hidden instead of flagged. |
-| B3 | Closing a job overwrites its stage. If it reappears, it resets to DISCOVERED. Work done on scored, drafted or approved jobs is lost, and no alert fires when an approved job closes. | [store.py:98](../src/jobpilot/store.py#L98), [store.py:139](../src/jobpilot/store.py#L139) | Lost state; may try to apply to a dead job |
-| B4 | The fingerprint includes raw location. "New York, NY" and "New York City" differ, so cross-source dedupe misses. "Open AI" and "OpenAI" also differ. | [models.py:63-64](../src/jobpilot/models.py#L63-L64) | Duplicates reach scoring and cost LLM money |
-| B5 | Remote is detected by the substring "remote". "Remote – EMEA" passes for a US-based user. There is no hybrid or country model. | [textutil.py:41](../src/jobpilot/textutil.py#L41) | Ineligible jobs get shortlisted |
+| B1 | `salary_floor` sits in the profile template but **not in `Preferences`**. Unknown keys are dropped silently, so typos in preferences are also ignored with no warning. | [config.py:132](../src/kestrel/config.py#L132), [models.py:69-79](../src/kestrel/models.py#L69-L79) | User believes a salary filter is active when it is not |
+| B2 | A new posting whose fingerprint matches a **CLOSED or SUBMITTED** job is marked `duplicate` and filtered out. The dupe query ignores stage. | [store.py:107](../src/kestrel/store.py#L107) | Real reposts vanish. A repost of a role you already applied to is hidden instead of flagged. |
+| B3 | Closing a job overwrites its stage. If it reappears, it resets to DISCOVERED. Work done on scored, drafted or approved jobs is lost, and no alert fires when an approved job closes. | [store.py:98](../src/kestrel/store.py#L98), [store.py:139](../src/kestrel/store.py#L139) | Lost state; may try to apply to a dead job |
+| B4 | The fingerprint includes raw location. "New York, NY" and "New York City" differ, so cross-source dedupe misses. "Open AI" and "OpenAI" also differ. | [models.py:63-64](../src/kestrel/models.py#L63-L64) | Duplicates reach scoring and cost LLM money |
+| B5 | Remote is detected by the substring "remote". "Remote – EMEA" passes for a US-based user. There is no hybrid or country model. | [textutil.py:41](../src/kestrel/textutil.py#L41) | Ineligible jobs get shortlisted |
 | B6 | Compensation is a free-text string. Greenhouse never fills it, though many US postings state the pay range in the description. Nothing is parsed into numbers. | `sources/*.py` | A salary filter is impossible |
-| B7 | Lever and Ashby company names come from `prettify_slug` ("Openai"). | [lever.py:50](../src/jobpilot/sources/lever.py#L50), [ashby.py:35](../src/jobpilot/sources/ashby.py#L35) | Ugly output, weaker dedupe |
-| B8 | Greenhouse `posted_at` falls back to `updated_at`, which changes on every edit. | [greenhouse.py:42](../src/jobpilot/sources/greenhouse.py#L42) | Wrong age; stale jobs look fresh |
-| B9 | No retry or backoff on 429/5xx, no per-host limit, no record of board health. | [sources/__init__.py:37](../src/jobpilot/sources/__init__.py#L37), [base.py:28](../src/jobpilot/sources/base.py#L28) | Flaky runs; dead slugs never surface |
+| B7 | Lever and Ashby company names come from `prettify_slug` ("Openai"). | [lever.py:50](../src/kestrel/sources/lever.py#L50), [ashby.py:35](../src/kestrel/sources/ashby.py#L35) | Ugly output, weaker dedupe |
+| B8 | Greenhouse `posted_at` falls back to `updated_at`, which changes on every edit. | [greenhouse.py:42](../src/kestrel/sources/greenhouse.py#L42) | Wrong age; stale jobs look fresh |
+| B9 | No retry or backoff on 429/5xx, no per-host limit, no record of board health. | [sources/__init__.py:37](../src/kestrel/sources/__init__.py#L37), [base.py:28](../src/kestrel/sources/base.py#L28) | Flaky runs; dead slugs never surface |
 | B10 | No schema migrations and no event history. Stage 2 adds tables. | `store.py` | Changing the schema will break existing user DBs |
 | B11 | The master profile has no schema or validation (fact ID uniqueness, evidence refs, dates). | `config.py` | The Stage 2 verifier needs trustworthy fact IDs |
 | B12 | `html_to_text` keeps text hidden by CSS. No zero-width or injection scrubbing. | `textutil.py` | Prompt injection reaches the Stage 2 LLM |
@@ -183,13 +183,13 @@ Priority: **P0** blocks Stage 2 correctness, **P1** reaches competitive parity, 
 - Add these fields: `salary_floor`, `salary_currency`, `salary_unknown_policy: pass|fail`, `needs_sponsorship: bool`, `exclude_clearance: bool`, `seniority_min/max`, `home_country`, `remote_regions: [US, EU, …]`, `max_per_company_per_week`.
 - *Test:* a typo in a key fails loudly. Every template key is a real field.
 
-**1.5-06 Master profile schema and `jobpilot profile validate` (fixes B11).**
+**1.5-06 Master profile schema and `kestrel profile validate` (fixes B11).**
 - Write Pydantic models for identity, experience and facts, skills, education and answer_bank.
 - Check that fact IDs are unique, that every `evidence` reference resolves, that dates parse, and that every experience has at least one fact.
 - Warn on facts with no number and facts over 220 characters.
 - *Test:* fixtures, one valid profile and one invalid profile per rule.
 
-**1.5-07 Structured eligibility parsing (fixes B5, B6, B8).** Add a `jobpilot/enrich/` module that runs after fetch and before filtering. Pure functions, no LLM. Each extractor returns a value and a confidence.
+**1.5-07 Structured eligibility parsing (fixes B5, B6, B8).** Add a `kestrel/enrich/` module that runs after fetch and before filtering. Pure functions, no LLM. Each extractor returns a value and a confidence.
 - **Location:** `LocationInfo{cities, countries (ISO-2), remote_scope: none|global|regions[], hybrid: bool}`. Use a small alias table (NYC→New York, SF→San Francisco, UK→GB, "United States"/"USA"/"US"). Use Ashby `workplaceType`, Lever `workplaceType` and secondary locations.
 - **Compensation:** parse ranges such as "$150,000 – $190,000", "150k-190k", "€70.000", "/hr", "per annum" from the comp field **and the description**. Store `{min, max, currency, period, annualized_min/max, source: field|description}`. Ashby: use `compensationTiers` when present. Greenhouse: check whether the single-job endpoint's pay-transparency option returns ranges (unverified), otherwise parse the description.
 - **Sponsorship:** phrase lists such as "unable to sponsor", "must be authorized to work… without sponsorship" and "visa sponsorship available". Result: `sponsorship: yes|no|unknown`.
@@ -208,7 +208,7 @@ Priority: **P0** blocks Stage 2 correctness, **P1** reaches competitive parity, 
 **1.5-09 Posting sanitizer (fixes B12).** Before `html_to_text`:
 - Drop elements with `display:none`, `visibility:hidden`, `font-size:0`, `aria-hidden`, or white-on-white inline styles. Drop HTML comments.
 - Strip zero-width and bidi characters (U+200B–U+200F, U+202A–U+202E, U+2060–U+2064, U+FEFF).
-- Flag instruction-shaped lines (`ignore (all|previous)`, `you are an AI`, `system prompt`, `score this`, `rate this candidate`) into `injection_flags`, and show them in `jobpilot show`.
+- Flag instruction-shaped lines (`ignore (all|previous)`, `you are an AI`, `system prompt`, `score this`, `rate this candidate`) into `injection_flags`, and show them in `kestrel show`.
 - Use `selectolax` or `lxml` for parsing, not regex.
 - *Test:* fixtures with hidden payloads come out clean and flagged. **Close the gap that ai-job-search #785 reports in its own guard:** test that hidden text never reaches the output.
 
@@ -216,15 +216,15 @@ Priority: **P0** blocks Stage 2 correctness, **P1** reaches competitive parity, 
 - Retry 429/5xx/timeouts with exponential backoff and jitter (3 tries), honoring `Retry-After`.
 - Limit to 4 concurrent requests per host.
 - Add a `board_health` table (`last_ok, consecutive_failures, last_error, job_count`). Flag a board after 3 failures, and also when its count drops to 0 after being above 0.
-- Show board health in `jobpilot doctor`.
+- Show board health in `kestrel doctor`.
 - *Test:* a mocked transport (`httpx.MockTransport`) covers retry, give-up and health updates.
 
 ### P1
 
 **1.5-11 Company resolver (fixes B14; matches career-ops `discover`).**
-- `jobpilot watch find "Stripe" "Ramp" …` guesses slugs (name, name-without-spaces, hyphenated) and probes each supported ATS in parallel. It adds hits after confirmation.
-- `jobpilot watch from-url <careers or job URL>` parses the ATS and slug from the URL.
-- `jobpilot watch import companies.csv` does the same in bulk.
+- `kestrel watch find "Stripe" "Ramp" …` guesses slugs (name, name-without-spaces, hyphenated) and probes each supported ATS in parallel. It adds hits after confirmation.
+- `kestrel watch from-url <careers or job URL>` parses the ATS and slug from the URL.
+- `kestrel watch import companies.csv` does the same in bulk.
 - Keep a `companies` table (name, domain, ats, slug, verified_at).
 - *Test:* recorded responses for hit, miss and multiple-ATS cases.
 
@@ -249,15 +249,15 @@ Workday stays out of discovery for now, because it has no documented public API.
 
 Combine them into a `legitimacy: high|medium|low` value with reasons. This is career-ops Block G, but based on observed history instead of LLM guessing.
 
-**1.5-15 `jobpilot doctor` and `jobpilot export`.**
+**1.5-15 `kestrel doctor` and `kestrel export`.**
 - `doctor` checks: config and profile valid, DB version, board health, disk paths, and (from Stage 2) LLM keys and the Typst binary.
 - `export` writes `--format csv|md`, a tracker view a user can open in Excel.
 
 ### P2
 
 **1.5-16 Scheduled discovery and digest.**
-- `jobpilot schedule install` registers a Windows Task Scheduler job or a cron entry.
-- `jobpilot digest` sends a summary of new shortlisted jobs since the last digest to the desktop (plyer or a toast), an ntfy topic, or SMTP. Configure the channel in `jobpilot.yaml`.
+- `kestrel schedule install` registers a Windows Task Scheduler job or a cron entry.
+- `kestrel digest` sends a summary of new shortlisted jobs since the last digest to the desktop (plyer or a toast), an ntfy topic, or SMTP. Configure the channel in `kestrel.yaml`.
 - Once scoring exists, notify on score ≥ apply threshold.
 
 **1.5-17 Per-company cooldown filter.** `max_per_company_per_week`. Also hide jobs at a company that rejected you in the last N days (configurable).
@@ -266,7 +266,7 @@ Combine them into a `legitimacy: high|medium|low` value with reasons. This is ca
 - all P0 items done
 - 1.5-11, 1.5-12 and 1.5-13 done
 - CI green on Windows and Linux
-- `jobpilot doctor` is clean on a fresh `init`
+- `kestrel doctor` is clean on a fresh `init`
 - a 30-company watchlist yields at least 300 jobs with **zero cross-source duplicates in a manual spot check of 50**
 - all eligibility fields are populated on at least 90% of jobs where the posting states them
 
@@ -274,16 +274,16 @@ Combine them into a `legitimacy: high|medium|low` value with reasons. This is ca
 
 ## Part 5. Stage 2 (score and draft) redesigned with what we learned
 
-### 5.1 LLM gateway (`jobpilot/llm/`)
+### 5.1 LLM gateway (`kestrel/llm/`)
 
 - LiteLLM, with **structured output**: a Pydantic schema → JSON schema. Validate the reply, and on failure re-ask with the error, at most 2 times.
 - An **`llm_calls` table** stores the model, prompt hash, input and output tokens, cost, latency, job_id and purpose.
 - **Response cache** keyed by `(model, prompt_hash, schema_version)`, so re-runs are free.
 - **Budget guard:** `llm.max_usd_per_run` and `llm.max_usd_per_day`. Stop cleanly when reached.
-- `jobpilot cost` shows the report.
+- `kestrel cost` shows the report.
 - **Model tiers:** `cheap` (bulk extraction; Gemini Flash, Haiku or a local Ollama model), `strong` (top-N scoring and drafting), `judge` (verifier; a different model family from the drafter when available).
 - **Agent mode** (for the Stage 4 MCP server): every LLM task is a `TaskPacket{prompt, schema, context}`. The agent can fetch a packet and post a result back, and the result is validated against the same schema. Scoring then needs no API key when an agent drives it. Design the packet interface now, even before MCP exists.
-- All prompts live in `jobpilot/prompts/*.md` with a version number. The version is stored with every output.
+- All prompts live in `kestrel/prompts/*.md` with a version number. The version is stored with every output.
 
 ### 5.2 JD extraction (cheap model, once per job, cached on `jd_hash`)
 
@@ -308,7 +308,7 @@ Output `JobRequirements`:
 
 ### 5.3 Scoring: an evidence matrix plus a deterministic aggregate
 
-This step is the core of jobpilot's advantage. Do **not** ask the LLM for a single number.
+This step is the core of kestrel's advantage. Do **not** ask the LLM for a single number.
 
 1. **Cheap prefilter (no LLM):** BM25 or local embeddings (for example `fastembed`) of the JD against profile facts. Rank the shortlist and LLM-score only the top `K` (configurable, default 50 per run). Log what was skipped.
 2. **Match step (strong model):** for each requirement, return `{req_id, status: strong|partial|none|unknown, fact_ids[], quote}`. A status of `strong` or `partial` must cite at least one existing fact ID. Fact IDs are validated in code; an invalid ID downgrades the status to `none`.
@@ -316,19 +316,19 @@ This step is the core of jobpilot's advantage. Do **not** ask the LLM for a sing
 4. **Deterministic dimensions (no LLM):** seniority delta, comp fit against the floor, location and remote eligibility, freshness and legitimacy (1.5-14), company cooldown.
 5. **Aggregate in code:**
    ```
-   score = 100 * Σ w_i * dim_i         (weights in jobpilot.yaml, default given)
+   score = 100 * Σ w_i * dim_i         (weights in kestrel.yaml, default given)
    must_coverage = strong + 0.5*partial over must-haves
    caps: must_coverage < 0.6 → cap 60;  comp below floor → cap 50;  ineligible → 0
    confidence = high|medium|low (from unknown share and extractor confidence)
    tier = apply (≥75) | maybe (60–74) | skip
    ```
-6. **Store everything:** dimensions, matrix, caps applied, weights version, prompt version and model. `jobpilot why <#>` prints the full explanation.
+6. **Store everything:** dimensions, matrix, caps applied, weights version, prompt version and model. `kestrel why <#>` prints the full explanation.
 7. **Stability:** temperature 0. Each requirement's status is checked in code. Score variance across 3 runs must be ≤ 5 points (eval below).
 8. **Calibration hooks:** log outcomes (applied, response, interview, offer, rejection) as events. In Stage 4, fit a simple logistic model from dimensions to response probability, and suggest weight changes the user can accept. Neither competitor can do this.
 
 ### 5.4 Gap interview (turns missing skills into true facts, not fabrications)
 
-When a requirement scores `none` or `unknown` on a high-scoring job, `jobpilot gaps` lists the gaps across the top jobs, ranked by frequency. Example: "Terraform appears in 9 of your top 20 jobs. Do you have real experience? (y/n/details)". A "yes" with details creates a new fact in `master.yaml` (with user confirmation) and re-scores the job. This is the honest form of keyword optimization. It also feeds an upskill list (similar to ai-job-search `/upskill`, but driven by data).
+When a requirement scores `none` or `unknown` on a high-scoring job, `kestrel gaps` lists the gaps across the top jobs, ranked by frequency. Example: "Terraform appears in 9 of your top 20 jobs. Do you have real experience? (y/n/details)". A "yes" with details creates a new fact in `master.yaml` (with user confirmation) and re-scores the job. This is the honest form of keyword optimization. It also feeds an upskill list (similar to ai-job-search `/upskill`, but driven by data).
 
 ### 5.5 Tailored resume with a fail-closed verifier
 
@@ -368,7 +368,7 @@ Postings that say "send your CV to jobs@…" (detect with a regex in the descrip
 
 ### 5.9 Onboarding (move it into Stage 2; it is the biggest gap against both competitors)
 
-`jobpilot setup --resume cv.pdf [--linkedin-export.zip]` works like this:
+`kestrel setup --resume cv.pdf [--linkedin-export.zip]` works like this:
 - Extract the text (pypdf or python-docx).
 - The LLM proposes a `master.yaml` with atomic, ID'd facts.
 - **The user confirms each experience block** in the terminal.
@@ -380,7 +380,7 @@ Postings that say "send your CV to jobs@…" (detect with a regex in the descrip
 
 `setup`, `profile validate`, `enrich`, `score [--top K] [--rescore]`, `why <#>`, `gaps`, `draft <#>|--tier apply`, `drafts`, `review` (read-only view in Stage 2, with diff, flags and verifier report), `cost`, `doctor`.
 
-### 5.11 Evals (ship them with Stage 2; they are the proof that jobpilot is better)
+### 5.11 Evals (ship them with Stage 2; they are the proof that kestrel is better)
 
 Directory `tests/evals/`. These run locally with a real model (`uv run pytest -m eval`). CI runs them on recorded responses.
 
@@ -417,7 +417,7 @@ Directory `tests/evals/`. These run locally with a real model (`uv run pytest -m
 1. Work through Part 4 item by item, in order. Write one commit per item, with its test. Do not start Part 5 until the Stage 1.5 exit criteria are met.
 2. Prefer deterministic code to an LLM call. If you add an LLM call, add its schema, its prompt version, its cache key and an eval case.
 3. Never weaken a guarantee to make a test pass. The verifier has no skip flag. Approval is never exposed to agents. Nothing is submitted in Stage 2.
-4. Keep `data/` and `jobpilot.yaml` out of git. Never commit real postings with personal data, or a real profile. Fixtures must be anonymized or come from public postings.
+4. Keep `data/` and `kestrel.yaml` out of git. Never commit real postings with personal data, or a real profile. Fixtures must be anonymized or come from public postings.
 5. Verify every external endpoint against a live call before you write the adapter. Record a trimmed fixture. Note the endpoint's terms in the adapter docstring.
 6. Windows is a first-class target. Run tests on it. Avoid tools that need system packages (LaTeX, GTK for WeasyPrint).
 7. Update README.md and ARCHITECTURE.md §8 when an item changes behaviour or scope.

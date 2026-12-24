@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from jobpilot.enrich.comp import Compensation, extract_comp
-from jobpilot.enrich.eligibility import (
+from kestrel.enrich.comp import Compensation, extract_comp
+from kestrel.enrich.eligibility import (
     Clearance,
     Seniority,
     Sponsorship,
@@ -19,10 +19,10 @@ from jobpilot.enrich.eligibility import (
     extract_seniority,
     extract_sponsorship,
 )
-from jobpilot.enrich.location import LocationInfo, parse_location
+from kestrel.enrich.location import LocationInfo, parse_location
 
 if TYPE_CHECKING:
-    from jobpilot.models import JobPosting
+    from kestrel.models import JobPosting
 
 ENRICH_VERSION = 4  # bump when extractor output changes; stored rows are re-enriched
 
@@ -50,7 +50,7 @@ def _extra_countries(job: JobPosting) -> list[str]:
     if job.source == "ashby":
         country = ((raw.get("address") or {}).get("postalAddress") or {}).get("addressCountry")
         if country:
-            from jobpilot.enrich.geo import COUNTRIES
+            from kestrel.enrich.geo import COUNTRIES
 
             code = COUNTRIES.get(country.lower())
             return [code] if code else []

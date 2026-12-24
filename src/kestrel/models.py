@@ -8,8 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from jobpilot.enrich import Enrichment
-from jobpilot.normalize import fingerprint
+from kestrel.enrich import Enrichment
+from kestrel.normalize import fingerprint
 
 
 class Stage(StrEnum):

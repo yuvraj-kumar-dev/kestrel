@@ -11,10 +11,10 @@ Terms: public career-site API used by companies' own career pages.
 
 from __future__ import annotations
 
-from jobpilot.models import ApplyMethod, JobPosting
-from jobpilot.sanitize import Sanitized, sanitize_html
-from jobpilot.sources.base import Source, prettify_slug
-from jobpilot.textutil import parse_datetime
+from kestrel.models import ApplyMethod, JobPosting
+from kestrel.sanitize import Sanitized, sanitize_html
+from kestrel.sources.base import Source, prettify_slug
+from kestrel.textutil import parse_datetime
 
 API = "https://api.smartrecruiters.com/v1/companies"
 PAGE = 100

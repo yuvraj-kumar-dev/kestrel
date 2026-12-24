@@ -1,6 +1,6 @@
 # Job Apply Tool: Architecture (v0.1 draft)
 
-Working name: **jobpilot**. A local-first tool that turns a profile and resume into ranked jobs, tailored drafts, and approved submissions. You can drive it from any agent (Claude Code, Codex, Gemini CLI) or run it on its own with your own LLM key.
+Working name: **kestrel**. A local-first tool that turns a profile and resume into ranked jobs, tailored drafts, and approved submissions. You can drive it from any agent (Claude Code, Codex, Gemini CLI) or run it on its own with your own LLM key.
 
 ---
 
@@ -111,7 +111,7 @@ A cheap model handles bulk scoring. A stronger model re-scores the top N. The ru
 - Output: `drafts/{job_id}/` containing `resume.pdf`, `answers.json`, `draft.json`, and a content hash.
 
 ### 4.6 Review (human gate)
-- The local UI (or `jobpilot review` in the terminal) shows a queue: job, score, gaps, a resume diff against master, answers, and flagged items.
+- The local UI (or `kestrel review` in the terminal) shows a queue: job, score, gaps, a resume diff against master, answers, and flagged items.
 - Actions: **approve**, **edit** (resets the hash, so re-approval is needed), **reject**, or **snooze**.
 - An approval is stored as `(draft_id, content_hash, timestamp)`.
 
@@ -129,7 +129,7 @@ Each application moves through `discovered → scored → drafted → approved �
 
 ## 5. Agent integration (MCP tools)
 
-Running `jobpilot mcp` exposes these tools:
+Running `kestrel mcp` exposes these tools:
 
 | Tool | Purpose |
 |---|---|
@@ -151,7 +151,7 @@ Ship a `skills/` folder (a Claude Code skill and Codex `AGENTS.md` instructions)
 ## 6. Configuration
 
 ```yaml
-# jobpilot.yaml
+# kestrel.yaml
 llm:
   default: gemini/gemini-2.5-flash      # bulk scoring
   strong:  anthropic/claude-sonnet-5-5  # top-N rescoring and drafting
@@ -173,7 +173,7 @@ scoring:
 ## 7. Repository layout
 
 ```
-jobpilot/
+kestrel/
   core/        models.py, pipeline.py, store.py, approval.py
   setup/       resume_parser.py, interview.py
   sources/     base.py, greenhouse.py, lever.py, ashby.py, indeed_mcp.py, adzuna.py, resolver.py
@@ -183,7 +183,7 @@ jobpilot/
   llm/         gateway.py (LiteLLM wrapper)
   interfaces/  cli.py, mcp_server.py, web/ (review UI)
 skills/        claude-code/SKILL.md, codex/AGENTS.md
-data/          (gitignored) profile/, drafts/, evidence/, jobpilot.db
+data/          (gitignored) profile/, drafts/, evidence/, kestrel.db
 ```
 
 ---

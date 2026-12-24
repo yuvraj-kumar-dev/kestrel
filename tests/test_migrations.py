@@ -2,9 +2,9 @@ import sqlite3
 
 import pytest
 
-from jobpilot import migrations
-from jobpilot.models import Stage
-from jobpilot.store import Store
+from kestrel import migrations
+from kestrel.models import Stage
+from kestrel.store import Store
 from tests.test_filters_store import job
 
 

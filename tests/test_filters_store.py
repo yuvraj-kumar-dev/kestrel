@@ -1,8 +1,8 @@
 from datetime import UTC, datetime, timedelta
 
-from jobpilot.filters import apply_filters
-from jobpilot.models import JobPosting, Preferences, Stage
-from jobpilot.store import Store
+from kestrel.filters import apply_filters
+from kestrel.models import JobPosting, Preferences, Stage
+from kestrel.store import Store
 
 NOW = datetime(2026, 12, 24, tzinfo=UTC)
 
@@ -171,7 +171,7 @@ def test_seniority_band():
 def test_enrichment_is_stored_and_reloaded(tmp_path):
     store = Store(tmp_path / "t.db")
     store.upsert([job(location="US - Remote", description="Salary range $100,000 - $120,000.")])
-    from jobpilot.store import row_to_posting
+    from kestrel.store import row_to_posting
     loaded = row_to_posting(store.get("1"))
     assert loaded.enrichment.location.remote_regions == ["US"]
     assert loaded.enrichment.comp.annual_max == 120000

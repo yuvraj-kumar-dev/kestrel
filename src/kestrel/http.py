@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-USER_AGENT = "jobpilot/0.1 (personal job search tool)"
+USER_AGENT = "kestrel/0.1 (personal job search tool)"
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
