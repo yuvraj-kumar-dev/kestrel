@@ -82,3 +82,36 @@ def test_closing_an_approved_job_raises_alert(tmp_path):
     store.close_missing("greenhouse", "acme", seen_ids=set())
     [alert] = store.events(kind="alert")
     assert alert["job_id"] == a.id and "approved" in alert["detail_json"]
+
+
+def test_new_listing_matching_open_job_is_duplicate(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.upsert([job()])
+    store.upsert([job(source="lever", external_id="2")])
+    row = store.get("lever:acme:2")
+    assert row["duplicate_of"] == "greenhouse:acme:1" and row["stage"] == Stage.FILTERED_OUT
+
+
+def test_new_listing_matching_closed_job_is_repost(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.upsert([job()])
+    store.close_missing("greenhouse", "acme", set())
+    assert store.upsert([job(external_id="2")]) == {"new": 1, "updated": 0, "duplicate": 0}
+    row = store.get("greenhouse:acme:2")
+    assert row["repost_of"] == "greenhouse:acme:1" and row["repost_count"] == 1
+    assert row["stage"] == Stage.DISCOVERED and row["duplicate_of"] is None
+    # a second repost after that one closes counts up
+    store.close_missing("greenhouse", "acme", set())
+    store.upsert([job(external_id="3")])
+    assert store.get("greenhouse:acme:3")["repost_count"] == 2
+
+
+def test_new_listing_matching_submitted_job_is_flagged(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.upsert([job()])
+    store.set_stage("greenhouse:acme:1", Stage.SUBMITTED)
+    store.close_missing("greenhouse", "acme", set())  # even after the original closes
+    store.upsert([job(external_id="2")])
+    row = store.get("greenhouse:acme:2")
+    assert row["already_applied"] == 1 and row["stage"] == Stage.FILTERED_OUT
+    assert "already applied" in row["filter_reasons"]

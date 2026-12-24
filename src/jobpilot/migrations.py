@@ -109,10 +109,20 @@ def _v3_liveness(db: sqlite3.Connection):
         )
 
 
+def _v4_reposts(db: sqlite3.Connection):
+    """Repost and already-applied tracking (1.5-04)."""
+    _script(db, """
+    ALTER TABLE jobs ADD COLUMN repost_of TEXT;
+    ALTER TABLE jobs ADD COLUMN repost_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE jobs ADD COLUMN already_applied INTEGER NOT NULL DEFAULT 0
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
     _v3_liveness,
+    _v4_reposts,
 ]
 
 LATEST = len(MIGRATIONS)

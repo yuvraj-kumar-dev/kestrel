@@ -110,34 +110,59 @@ class Store:
             {**data, "now": now, "id": job.id},
         )
 
+    def _match(self, job: JobPosting) -> tuple[str, sqlite3.Row] | None:
+        """Classify an existing row with the same fingerprint, most important first:
+        'applied' (you already submitted it), 'duplicate' (open), 'repost' (closed)."""
+        rows = self.db.execute(
+            "SELECT id, stage, is_open, repost_count FROM jobs"
+            " WHERE fingerprint = ? AND duplicate_of IS NULL AND id != ? ORDER BY num DESC",
+            (job.fingerprint, job.id),
+        ).fetchall()
+        for kind, test in (
+            ("applied", lambda r: r["stage"] == Stage.SUBMITTED),
+            ("duplicate", lambda r: r["is_open"]),
+            ("repost", lambda r: not r["is_open"]),
+        ):
+            hit = next((r for r in rows if test(r)), None)
+            if hit:
+                return kind, hit
+        return None
+
     def _insert(self, job: JobPosting, data: dict, now: str) -> bool:
         """Insert a new row. Returns True if it was recorded as a duplicate."""
-        dup = self.db.execute(
-            "SELECT id FROM jobs WHERE fingerprint = ? AND duplicate_of IS NULL AND id != ?",
-            (job.fingerprint, job.id),
-        ).fetchone()
+        match = self._match(job)
+        kind, other = match if match else (None, None)
+        extra = {"duplicate_of": None, "repost_of": None, "repost_count": 0, "already_applied": 0}
         stage, reasons = Stage.DISCOVERED.value, []
-        if dup:
-            stage, reasons = Stage.FILTERED_OUT.value, [f"duplicate of {dup['id']}"]
-        cols = ["id", "source", "company_slug", "external_id", *_CONTENT_COLS,
-                "duplicate_of", "stage", "filter_reasons", "first_seen", "last_seen"]
+        if kind == "duplicate":
+            extra["duplicate_of"] = other["id"]
+            stage, reasons = Stage.FILTERED_OUT.value, [f"duplicate of {other['id']}"]
+        elif kind == "repost":
+            extra.update(repost_of=other["id"], repost_count=other["repost_count"] + 1)
+        elif kind == "applied":
+            # Kept as its own row (it may be a fresh req) but out of scoring by default.
+            extra["already_applied"] = 1
+            stage, reasons = Stage.FILTERED_OUT.value, [f"already applied (as {other['id']})"]
+
+        cols = ["id", "source", "company_slug", "external_id", *_CONTENT_COLS, *extra,
+                "stage", "filter_reasons", "first_seen", "last_seen"]
         self.db.execute(
             f"INSERT INTO jobs ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)})",
             {
                 **data,
+                **extra,
                 "id": job.id,
                 "source": job.source,
                 "company_slug": job.company_slug,
                 "external_id": job.external_id,
-                "duplicate_of": dup["id"] if dup else None,
                 "stage": stage,
                 "filter_reasons": json.dumps(reasons),
                 "first_seen": now,
                 "last_seen": now,
             },
         )
-        self._event(job.id, "discovered", None, stage, duplicate_of=dup["id"] if dup else None)
-        return bool(dup)
+        self._event(job.id, "discovered", None, stage, match=kind, match_id=other["id"] if other else None)
+        return kind == "duplicate"
 
     # A closing job in one of these stages has work riding on it: raise an alert.
     ALERT_ON_CLOSE = (Stage.DRAFTED.value, Stage.APPROVED.value)

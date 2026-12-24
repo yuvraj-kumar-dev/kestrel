@@ -44,8 +44,8 @@ def run_filters(ws: Workspace, store: Store, refilter: bool = False) -> dict[str
         stages += [Stage.SHORTLISTED.value, Stage.FILTERED_OUT.value]
     counts = {"shortlisted": 0, "filtered_out": 0}
     for row in store.query(stages=stages, limit=None):
-        if row["duplicate_of"]:
-            continue
+        if row["duplicate_of"] or row["already_applied"]:
+            continue  # stays filtered out; reasons were set at discovery
         res = apply_filters(row_to_posting(row), prefs)
         stage = Stage.SHORTLISTED if res.passed else Stage.FILTERED_OUT
         store.set_stage(row["id"], stage, res.reasons)

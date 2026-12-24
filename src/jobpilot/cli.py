@@ -150,6 +150,10 @@ def show(ref: str = typer.Argument(..., help="Job # from `jobpilot jobs`, or ful
     status = "open" if r["is_open"] else f"CLOSED {r['closed_at'][:10]}"
     console.print(f"Posted: {r['posted_at']}   Stage: {r['stage']}   Listing: {status}"
                   + (f" (reopened {r['reopened_count']}x)" if r["reopened_count"] else ""))
+    if r["repost_of"]:
+        console.print(f"[yellow]Repost[/yellow] #{r['repost_count']} of {r['repost_of']}")
+    if r["already_applied"]:
+        console.print("[yellow]You already applied to this role under another listing.[/yellow]")
     reasons = json.loads(r["filter_reasons"])
     if reasons:
         console.print(f"Filter notes: {'; '.join(reasons)}")
@@ -175,7 +179,10 @@ def stats():
         for reason in json.loads(r["filter_reasons"]):
             # group variable parts: "location 'X' not in ...", "duplicate of <id>"
             key = reason.split(" '")[0] if reason.startswith("location") else reason
-            reasons["duplicate" if key.startswith("duplicate of") else key] += 1
+            for prefix in ("duplicate", "already applied"):
+                if key.startswith(prefix):
+                    key = prefix
+            reasons[key] += 1
     if reasons:
         console.print("\nTop filter reasons:")
         for reason, n in reasons.most_common(8):
