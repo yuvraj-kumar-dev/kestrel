@@ -32,6 +32,9 @@ class LeverSource(Source):
         base, company = _split(slug)
         return f"{base}/v0/postings/{company}?mode=json"
 
+    def exists_url(self, slug: str) -> str:
+        return self.board_url(slug) + "&limit=1"
+
     def parse(self, slug: str, payload) -> list[JobPosting]:
         _, company = _split(slug)
         jobs = []

@@ -345,6 +345,21 @@ class Store:
                 (source, slug, name, name_source, _now()),
             )
 
+    def record_company(self, source: str, slug: str, name: str, job_count: int, domain: str | None = None):
+        """A board confirmed by the resolver."""
+        now = _now()
+        with self.db:
+            self.db.execute(
+                "INSERT INTO companies (source, slug, name, name_source, updated_at, domain, verified_at, job_count)"
+                " VALUES (?, ?, ?, 'resolver', ?, ?, ?, ?) ON CONFLICT(source, slug) DO UPDATE SET"
+                " name = excluded.name, domain = COALESCE(excluded.domain, companies.domain),"
+                " verified_at = excluded.verified_at, job_count = excluded.job_count, updated_at = excluded.updated_at",
+                (source, slug, name, now, domain, now, job_count),
+            )
+
+    def companies(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM companies ORDER BY name").fetchall()
+
     # ---- reads --------------------------------------------------------------
 
     def get(self, ref: str) -> sqlite3.Row | None:

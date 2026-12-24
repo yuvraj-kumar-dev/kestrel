@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from collections import Counter
 from pathlib import Path
@@ -14,8 +16,10 @@ from jobpilot import pipeline
 from jobpilot.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
 from jobpilot.models import Stage
 from jobpilot.profile import validate_profile
-from jobpilot.sources import parse_board_ref
+from jobpilot.resolver import find_companies
+from jobpilot.sources import SOURCES, parse_board_ref
 from jobpilot.store import Store, load_enrichment
+from jobpilot.urls import parse_ats_url
 
 app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every submission.",
                   no_args_is_help=True)
@@ -82,6 +86,98 @@ def watch_add(refs: list[str] = typer.Argument(..., help="e.g. greenhouse:stripe
     ws.config.setdefault("sources", {})["watchlist"] = current
     ws.save_config()
     console.print(f"Watchlist now has {len(current)} boards.")
+
+
+def _add_to_watchlist(ws: Workspace, refs: list[str]) -> list[str]:
+    current = ws.watchlist
+    for ref in refs:
+        base = ref.partition("=")[0]
+        current = [r for r in current if r.partition("=")[0] != base]
+        current.append(ref)
+    ws.config.setdefault("sources", {})["watchlist"] = current
+    ws.save_config()
+    return current
+
+
+def _resolve_and_add(ws: Workspace, store: Store, names: list[str], yes: bool) -> int:
+    """Probe every ATS for each company; add the confirmed boards. Returns boards added."""
+    added = []
+    with console.status(f"Looking up {len(names)} compan{'y' if len(names) == 1 else 'ies'} "
+                        f"on {', '.join(SOURCES)}..."):
+        results = find_companies(names)
+    for name in names:
+        hits = results[name]
+        if not hits:
+            console.print(f"[yellow]{name}[/yellow]: no board found on {', '.join(SOURCES)}. "
+                          "Try `jobpilot watch from-url <careers URL>`.")
+            continue
+        for h in hits:
+            console.print(f"  {name}: [bold]{h.board}[/bold]  {h.job_count} open jobs"
+                          + (f"  (ATS name: {h.name})" if h.name and h.name.lower() != name.lower() else ""))
+        best = hits[0]
+        if len(hits) > 1 and hits[1].job_count > 0:
+            console.print(f"  [yellow]Found on {len(hits)} ATSs.[/yellow] The one with the most jobs is the likely "
+                          "live board; the others may be old.")
+        picks = [best] if yes else [h for h in hits if typer.confirm(f"  Add {h.board}?", default=h is best)]
+        for h in picks:
+            display = name.strip()
+            store.record_company(h.source, h.slug, display, h.job_count)
+            added.append(h.board if h.source == "greenhouse" else f"{h.board}={display}")
+    if added:
+        current = _add_to_watchlist(ws, added)
+        console.print(f"Added {', '.join(added)}. Watchlist now has {len(current)} boards.")
+    return len(added)
+
+
+@watch_app.command("find")
+def watch_find(names: list[str] = typer.Argument(..., help='Company names, e.g. "Hugging Face" Ramp'),
+               yes: bool = typer.Option(False, "--yes", "-y", help="Add the best match without asking.")):
+    """Find companies' job boards by name, then add them."""
+    ws, store = _open()
+    _resolve_and_add(ws, store, names, yes)
+    store.close()
+
+
+@watch_app.command("from-url")
+def watch_from_url(urls: list[str] = typer.Argument(..., help="Careers page or job posting URLs")):
+    """Add boards from careers or job URLs (Greenhouse, Lever, Ashby, ...)."""
+    ws, _ = _open()
+    refs = []
+    for url in urls:
+        ref = parse_ats_url(url)
+        if ref is None:
+            console.print(f"[yellow]Not a supported ATS URL:[/yellow] {url}. If it is the company's own site, "
+                          "open a job there and copy the link of the application page.")
+            continue
+        refs.append(ref.board)
+        console.print(f"  {url} -> [bold]{ref.board}[/bold]")
+    if refs:
+        current = _add_to_watchlist(ws, refs)
+        console.print(f"Watchlist now has {len(current)} boards. Run `jobpilot discover`.")
+
+
+@watch_app.command("import")
+def watch_import(path: Path = typer.Argument(..., exists=True, help="CSV with a 'name' column (optional 'url'), "
+                                                                    "or a text file with one company per line"),
+                 yes: bool = typer.Option(False, "--yes", "-y", help="Add best matches without asking.")):
+    """Resolve and add many companies from a file."""
+    ws, store = _open()
+    text = path.read_text(encoding="utf-8-sig")
+    rows: list[dict] = []
+    if "," in text.splitlines()[0] or text.splitlines()[0].strip().lower() in ("name", "company"):
+        for row in csv.DictReader(io.StringIO(text)):
+            row = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            rows.append({"name": row.get("name") or row.get("company") or "", "url": row.get("url", "")})
+    else:
+        rows = [{"name": line.strip(), "url": ""} for line in text.splitlines() if line.strip()]
+    by_url = [r for r in rows if r["url"] and parse_ats_url(r["url"])]
+    if by_url:
+        _add_to_watchlist(ws, [parse_ats_url(r["url"]).board + (f"={r['name']}" if r["name"] else "")
+                               for r in by_url])
+        console.print(f"Added {len(by_url)} board(s) from URLs.")
+    names = [r["name"] for r in rows if r["name"] and r not in by_url]
+    _resolve_and_add(ws, store, names, yes)
+    store.close()
 
 
 @watch_app.command("remove")

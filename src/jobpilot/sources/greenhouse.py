@@ -17,6 +17,14 @@ class GreenhouseSource(Source):
     def board_url(self, slug: str) -> str:
         return f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"
 
+    def count_jobs(self, client, slug: str) -> int:
+        resp = client.get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs")  # no content: small
+        resp.raise_for_status()
+        return len(resp.json().get("jobs", []))
+
+    def exists_url(self, slug: str) -> str:
+        return f"https://boards-api.greenhouse.io/v1/boards/{slug}"
+
     def parse(self, slug: str, payload) -> list[JobPosting]:
         jobs = []
         for j in payload.get("jobs", []):

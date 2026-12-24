@@ -168,6 +168,15 @@ def _v8_board_health(db: sqlite3.Connection):
     """)
 
 
+def _v9_company_resolver(db: sqlite3.Connection):
+    """Resolver metadata on companies (1.5-11)."""
+    _script(db, """
+    ALTER TABLE companies ADD COLUMN domain TEXT;
+    ALTER TABLE companies ADD COLUMN verified_at TEXT;
+    ALTER TABLE companies ADD COLUMN job_count INTEGER
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -177,6 +186,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v6_dedupe,
     _v7_injection_flags,
     _v8_board_health,
+    _v9_company_resolver,
 ]
 
 LATEST = len(MIGRATIONS)

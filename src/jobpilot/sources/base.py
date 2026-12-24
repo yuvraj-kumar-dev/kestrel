@@ -14,12 +14,23 @@ class BoardNotFound(Exception):
 
 class Source(ABC):
     name: str
+    # False when the ATS answers unknown companies like empty ones (200 + no jobs), so an
+    # empty result proves nothing during company resolution.
+    empty_board_exists: bool = True
 
     @abstractmethod
     def board_url(self, slug: str) -> str: ...
 
     @abstractmethod
     def parse(self, slug: str, payload) -> list[JobPosting]: ...
+
+    def count_jobs(self, client: RetryingClient, slug: str) -> int:
+        """Open jobs on a board, for company resolution. Override when a lighter call exists."""
+        return len(self.fetch_board(client, slug))
+
+    def exists_url(self, slug: str) -> str | None:
+        """A cheap URL that answers 404 for unknown slugs, or None to probe with a full fetch."""
+        return None
 
     def fetch_board(self, client: RetryingClient, slug: str) -> list[JobPosting]:
         resp = client.get(self.board_url(slug))
