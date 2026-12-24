@@ -120,3 +120,10 @@ def test_list_refresh_keeps_hydrated_description(tmp_path, fixture):
     row = store.get(full.id)
     assert row["description"] == full.description
     assert store.versions(full.id) == [] and not store.events(full.id, kind="jd_changed")
+
+
+def test_smartrecruiters_location_drops_empty_parts(fixture):
+    payload = fixture("smartrecruiters_boschgroup.json")
+    payload["content"][0]["location"]["fullLocation"] = "Lisboa, , Portugal"
+    job = SmartRecruitersSource().parse("BoschGroup", payload)[0]
+    assert job.location == "Lisboa, Portugal"

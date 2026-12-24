@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import shutil
+import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +16,7 @@ from rich.console import Console
 from rich.table import Table
 
 from kestrel import export as export_mod
-from kestrel import pipeline
+from kestrel import notify, pipeline, schedule
 from kestrel.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
 from kestrel.models import Stage
 from kestrel.profile import validate_profile
@@ -24,12 +25,20 @@ from kestrel.sources import SOURCES, parse_board_ref
 from kestrel.store import Store, load_enrichment
 from kestrel.urls import parse_ats_url, resolve_url
 
+# Redirected output (a pipe, or the scheduled task's log file) would use the Windows ANSI code page
+# and crash on the first job title outside it. Write UTF-8 instead.
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure") and not _stream.isatty():
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 app = typer.Typer(help="Find, score, tailor and apply to jobs. You approve every submission.",
                   no_args_is_help=True)
 watch_app = typer.Typer(help="Manage the company watchlist.", no_args_is_help=True)
 app.add_typer(watch_app, name="watch")
 profile_app = typer.Typer(help="Work with the master profile.", no_args_is_help=True)
 app.add_typer(profile_app, name="profile")
+schedule_app = typer.Typer(help="Run discovery on a schedule (Task Scheduler or cron).", no_args_is_help=True)
+app.add_typer(schedule_app, name="schedule")
 console = Console()
 
 
@@ -218,6 +227,7 @@ def profile_validate():
 def discover(
     board: list[str] = typer.Option(None, "--board", "-b", help="Fetch only these boards."),
     no_filter: bool = typer.Option(False, help="Skip the hard filters after fetching."),
+    digest_after: bool = typer.Option(False, "--digest", help="Send the digest of new shortlisted jobs afterwards."),
 ):
     """Fetch jobs from the watchlist, store them, then apply hard filters."""
     ws, store = _open()
@@ -238,7 +248,89 @@ def discover(
         if hydrated:
             left = store.stage_counts().get("shortlisted", {}).get("open", 0)
             console.print(f"fetched {hydrated} description(s); {left} still shortlisted after re-filtering")
+    if digest_after:
+        _send_digest(ws, store, dry_run=False, everything=False)
     store.close()
+
+
+def _send_digest(ws: Workspace, store: Store, dry_run: bool, everything: bool) -> None:
+    try:
+        settings = notify.settings(ws.config)
+    except notify.NotifyError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from None
+    rows = store.newly_shortlisted(None if everything else store.last_digest())
+    d = notify.build(rows)
+    if dry_run:
+        console.print(d.title + "\n" + d.body, markup=False)
+        console.print(f"(dry run: would send to {', '.join(settings['channels'])})")
+        return
+    if not rows:
+        console.print("digest: no new shortlisted jobs since the last digest")
+        store.record_digest(0, {})
+        return
+    results = notify.send(d, settings, echo=lambda text: console.print(text, markup=False))
+    store.record_digest(d.count, results)
+    for ch, res in results.items():
+        if res != "ok":
+            console.print(f"[yellow]digest via {ch} failed:[/yellow] {res}")
+
+
+@app.command()
+def digest(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Print it; send nothing and keep the last-digest mark."),
+    everything: bool = typer.Option(False, "--all", help="Include every open shortlisted job, not just new ones."),
+):
+    """Send new shortlisted jobs (since the last digest) to the channels in kestrel.yaml."""
+    ws, store = _open()
+    try:
+        _send_digest(ws, store, dry_run, everything)
+    finally:
+        store.close()
+
+
+@schedule_app.command("install")
+def schedule_install(
+    every: str = typer.Option("6h", "--every", help="How often, in whole hours (1h-24h)."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be registered; change nothing."),
+):
+    """Register `kestrel discover --digest` with Task Scheduler (Windows) or cron."""
+    ws, store = _open()
+    store.close()
+    try:
+        hours = schedule.parse_every(every)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from None
+    if dry_run:
+        runner = schedule.write_runner(ws.root, ws.data_dir)
+        what = (" ".join(schedule.install_command(ws.root, runner, hours)) if sys.platform == "win32"
+                else "crontab: " + schedule.cron_line(ws.root, runner, hours))
+        console.print(f"would register: {what}\nrunner: {runner}", markup=False)
+        return
+    try:
+        name = schedule.install(ws.root, ws.data_dir, hours)
+    except (RuntimeError, OSError) as exc:
+        console.print(f"[red]could not register the task:[/red] {exc}")
+        raise typer.Exit(1) from None
+    console.print(f"Scheduled task {name}: discover --digest every {hours}h. "
+                  f"Log: {ws.data_dir / 'logs' / 'schedule.log'}. Remove with `kestrel schedule remove`.")
+
+
+@schedule_app.command("remove")
+def schedule_remove():
+    """Remove this workspace's scheduled task."""
+    ws, store = _open()
+    store.close()
+    console.print("Removed." if schedule.remove(ws.root) else "No scheduled task for this workspace.")
+
+
+@schedule_app.command("show")
+def schedule_show():
+    """Show this workspace's scheduled task, if any."""
+    ws, store = _open()
+    store.close()
+    console.print(schedule.show(ws.root) or "No scheduled task for this workspace.", markup=False)
 
 
 @app.command("filter")

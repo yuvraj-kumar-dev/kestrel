@@ -39,6 +39,21 @@ llm:
   default: gemini/gemini-2.5-flash
   strong: anthropic/claude-sonnet-5-5
 
+notify:
+  # Where `kestrel digest` sends new shortlisted jobs: console, desktop, ntfy, email.
+  # ntfy and email send job titles, companies and links (never your profile) to that service.
+  channels: [console, desktop]
+  ntfy:
+    server: https://ntfy.sh
+    topic: ""          # pick a long random topic name; anyone who knows it can read it
+    token_env: ""      # optional: name of an environment variable holding an access token
+  email:
+    smtp_host: ""
+    smtp_port: 587
+    username: ""
+    password_env: KESTREL_SMTP_PASSWORD   # the password itself stays in the environment
+    to: ""
+
 apply:
   mode: assisted   # dry-run | assisted | auto
   daily_cap: 15

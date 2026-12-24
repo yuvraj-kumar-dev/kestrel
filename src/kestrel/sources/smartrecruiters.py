@@ -60,7 +60,8 @@ class SmartRecruitersSource(Source):
             external_id=str(j["id"]),
             company=(j.get("company") or {}).get("name") or prettify_slug(slug),
             title=(j.get("name") or "").strip(),
-            location=loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x),
+            location=", ".join(p.strip() for p in (loc.get("fullLocation") or "").split(",") if p.strip())
+            or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x),  # fullLocation has ", , " gaps
             remote=remote,
             workplace_type="remote" if remote else ("hybrid" if hybrid else ""),
             department=(j.get("department") or {}).get("label", ""),

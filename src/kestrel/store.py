@@ -348,6 +348,23 @@ class Store:
             self.db.executemany("UPDATE jobs SET signals_json = ?, legitimacy = ? WHERE id = ?", updates)
         return counts
 
+    def last_digest(self) -> int | None:
+        """Event id of the last digest. Ids, not timestamps: those have one-second resolution."""
+        return self.db.execute("SELECT max(id) FROM events WHERE kind = 'digest'").fetchone()[0]
+
+    def newly_shortlisted(self, since: int | None) -> list[sqlite3.Row]:
+        """Open jobs still shortlisted that moved to shortlisted after event `since` (all if None)."""
+        return self.db.execute(
+            "SELECT * FROM jobs WHERE is_open = 1 AND stage = 'shortlisted' AND id IN"
+            " (SELECT job_id FROM events WHERE to_stage = 'shortlisted' AND id > ?)"
+            " ORDER BY legitimacy = 'low', legitimacy = 'medium', posted_at DESC",
+            (since or 0,),
+        ).fetchall()
+
+    def record_digest(self, count: int, results: dict[str, str]):
+        with self.db:
+            self._event(None, "digest", count=count, results=results)
+
     def board_health(self) -> list[dict]:
         """Every board with a status: ok | failing (3+ failures in a row) | erroring | emptied."""
         out = []

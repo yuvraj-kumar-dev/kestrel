@@ -54,6 +54,8 @@ By hand:
 | `show <#>` | Full job detail, parsed fields, legitimacy reasons and sanitizer flags |
 | `stats` | Stage counts (open/closed), filter reasons, alerts |
 | `export [-f csv\|md] [-s stage] [-o file]` | Tracker of shortlisted and later jobs; CSV opens in Excel (default `data/exports/kestrel-<date>.csv`) |
+| `digest [--dry-run] [--all]` | Send jobs shortlisted since the last digest to the `notify.channels` in `kestrel.yaml` |
+| `schedule install [--every 6h] [--dry-run] / show / remove` | Run `discover --digest` on a schedule (Windows Task Scheduler, or cron) |
 | `doctor` | Config, profile, database integrity, data folder and disk space, board health |
 
 ### Preferences
@@ -63,6 +65,18 @@ Set them in the `preferences` block of `data/profile/master.yaml`. Unknown keys 
 ### How dedupe works
 
 A role's fingerprint is its normalized company and title. The same role in an overlapping place is a **duplicate**. In another city, it is a **sibling** (kept and linked; set `dedupe.other_city: drop` in `kestrel.yaml` to drop it instead). A closed role that reappears under a new ID is a **repost**. A role you already submitted is flagged **already applied**.
+
+### Notifications and scheduling
+
+`kestrel digest` lists jobs shortlisted since the last digest, ordered high legitimacy first. Channels are set under `notify` in `kestrel.yaml`:
+
+- **console** and **desktop** stay on your machine. Desktop uses a Windows toast, macOS Notification Center or `notify-send`, with nothing extra to install.
+- **ntfy** posts to an [ntfy](https://ntfy.sh) topic (phone push). Pick a long random topic name: anyone who knows it can read it.
+- **email** uses SMTP. The password is read from an environment variable (`KESTREL_SMTP_PASSWORD` by default), never from the config file.
+
+ntfy and email send job titles, companies and links, never your profile. One failing channel doesn't stop the others.
+
+`kestrel schedule install --every 6h` registers one task per workspace. It runs `discover --digest` and appends output to `data/logs/schedule.log`. Run `--dry-run` first to see exactly what gets registered.
 
 ### Ghost-job signals
 
