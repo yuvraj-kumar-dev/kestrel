@@ -410,3 +410,28 @@ def llm_check(ping: bool = typer.Option(False, help="Make one tiny call to confi
                 console.print(f"  {tier}: [red]failed[/red] {exc}")
         console.print(f"[dim]cost ${gw.spent:.5f}[/dim]")
     store.close()
+
+
+# ---- applied ----------------------------------------------------------------------------------------
+
+@app.command()
+def applied(
+    refs: list[str] = typer.Argument(..., help="Job #s from `kestrel jobs` that you have submitted yourself."),
+    note: str = typer.Option("", "--note", help="Free text, kept with the event (e.g. the resume version)."),
+):
+    """Record applications you submitted. Counts toward the weekly cap and marks the job as applied."""
+    ws, store = _open()
+    for ref in refs:
+        row = store.get(ref)
+        if not row:
+            console.print(f"[red]No such job: {ref}[/red]")
+            continue
+        draft = store.db.execute("SELECT max(version) FROM drafts WHERE job_id = ? AND status = 'drafted'",
+                                 (row["id"],)).fetchone()[0]
+        store.set_stage(row["id"], Stage.SUBMITTED)
+        store._event(row["id"], "applied", note=note, draft_version=draft)
+        store.db.commit()
+        console.print(f"Recorded as applied: #{row['num']} {row['title']} at {row['company']}"
+                      + (f" (resume v{draft})" if draft else ""), highlight=False)
+    console.print("[dim]When you hear back: `kestrel outcome <#> interview|rejected|offer|ghosted`.[/dim]")
+    store.close()

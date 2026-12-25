@@ -61,7 +61,8 @@ By hand:
 | `llm check [--ping]` | Which key, provider, models and prices will be used; `--ping` tests them |
 | `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
 | `why <#>` | A score explained: every requirement with the facts that support it, the dimensions, the caps |
-| `draft <#> [--pages N]` | Tailored resume PDF for the job's keywords; every line verified against your facts or replaced by them; ATS report |
+| `draft <#> [--pages N] [--packet \| --rewrite F]` | Tailored resume PDF for the job's keywords; every line verified against your facts or replaced by them; ATS report |
+| `applied <#>...` | Record applications you submitted yourself (counts toward the weekly cap and company limits) |
 | `cost [--days 30]` | LLM spend by purpose and model |
 | `doctor [--fix]` | Config, profile, database integrity, data folder and disk space, board health. `--fix` compacts and vacuums the database |
 

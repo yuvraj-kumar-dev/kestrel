@@ -317,3 +317,29 @@ def test_watch_find_yes_skips_empty_match(tmp_path, monkeypatch):
     res = CliRunner().invoke(cli.app, ["watch", "find", "-y", "Ghost", "Real"])
     assert res.exit_code == 0, res.output
     assert load_workspace(tmp_path).watchlist == ["ashby:real=Real"]
+
+
+def test_applied_marks_submitted_and_counts_toward_the_weekly_cap(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    from typer.testing import CliRunner
+
+    from kestrel import cli
+    from kestrel.config import init_workspace, load_workspace
+    from kestrel.models import JobPosting
+
+    init_workspace(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("KESTREL_HOME", raising=False)
+    ws = load_workspace(tmp_path)
+    store = Store(ws.data_dir / "kestrel.db")
+    store.upsert([JobPosting(source="lever", company_slug="acme", external_id="1", company="Acme", title="AI PM",
+                             location="Noida", url="u", apply_url="a", posted_at=datetime.now(UTC))])
+    num = store.db.execute("SELECT num FROM jobs").fetchone()[0]
+    store.close()
+    res = CliRunner().invoke(cli.app, ["applied", str(num), "--note", "sent"])
+    assert res.exit_code == 0, res.output
+    store = Store(ws.data_dir / "kestrel.db")
+    assert store.db.execute("SELECT stage FROM jobs").fetchone()[0] == "submitted"
+    assert store.company_history()[1] == {"acme": 1}
+    store.close()
