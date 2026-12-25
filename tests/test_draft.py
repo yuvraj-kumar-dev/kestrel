@@ -278,3 +278,11 @@ def test_onboarding_keeps_categories_headline_and_project_urls():
     assert data["projects"][0]["url"] == "https://resu-mate.onrender.com"
     assert data["identity"]["links"]["other"] == ["https://github.com/ravi/other-thing"]  # a repo, kept whole
     assert data["identity"]["links"]["portfolio"] == ""
+
+
+def test_a_word_from_the_fact_is_not_filler(neha):
+    from kestrel.draft import _common_checks
+
+    fact = neha.facts()["exp1.f1"]
+    assert _common_checks("Raised utilization of the cache", "utilization rose", [fact], 220) == []
+    assert "filler" in _common_checks("Utilized a cache", "a cache", [fact], 220)[0]

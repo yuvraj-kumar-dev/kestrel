@@ -195,8 +195,9 @@ def _common_checks(text: str, source: str, cited, limit: int) -> list[str]:
     scope = {m.lower() for m in SCOPE_WORDS.findall(text)}
     if scope and not any(f.leadership for f in cited) and not all(mentions(source, w, literal=True) for w in scope):
         problems.append(f"scope word(s) {', '.join(sorted(scope))} without a leadership fact")
-    if m := BANNED.search(text):
-        problems.append(f"filler word '{m.group(0)}'")
+    filler = [w for w in BANNED.findall(text) if not mentions(source, w, literal=True)]
+    if filler:  # a word the fact itself uses (e.g. a metric called "utilization") is not filler
+        problems.append(f"filler word '{filler[0]}'")
     if len(text) > limit:
         problems.append(f"{len(text)} characters (max {limit})")
     return problems
@@ -363,7 +364,7 @@ def _category_of(term: str) -> str:
     return ""
 
 
-def skills_section(profile: Profile, keywords: list[str], supported: list[str], limit: int = 34
+def skills_section(profile: Profile, keywords: list[str], supported: list[str], limit: int = 44
                    ) -> list[tuple[str, list[str]]]:
     """[(category, [skills])], the job's keywords first in each group, spelled the job's way.
 
@@ -408,14 +409,22 @@ def skills_section(profile: Profile, keywords: list[str], supported: list[str], 
             continue
         names = sorted(names, key=lambda n, names=names: (key_of[n] not in want, names.index(n)))
         out.append((cat, names))
-    # cap the length, dropping non-keyword skills from the end of the longest groups
+    # cap the length: drop the skills with the least evidence first (not job keywords, then not
+    # named by any fact, then listed last), so the tools your work shows always stay
+    blob = " ".join([*(f.text + " " + " ".join(f.skills) for f in profile.facts().values()),
+                     *(" ".join(getattr(b, "skills", [])) for b in _blocks(profile))])
+    uses = {shown: sum(1 for f in profile.facts().values() if mentions(f.text + " " + " ".join(f.skills), shown))
+            + (1 if mentions(blob, shown) else 0) for _, names in out for shown in names}
     total = sum(len(n) for _, n in out)
     while total > limit:
-        cat, names = max(out, key=lambda x: len(x[1]))
-        drop = next((n for n in reversed(names) if key_of[n] not in want), None)
-        if drop is None:
+        pool = [(cat, n) for cat, names in out for n in names if key_of[n] not in want]
+        if not pool:
             break
-        names.remove(drop)
+        size = {c: len(names) for c, names in out}
+        order = [n for _, names in out for n in names]
+        # long groups give way first, then the skills with the least evidence, then the last listed
+        cat, drop = min(pool, key=lambda x: (size[x[0]] <= 11, uses.get(x[1], 0), -order.index(x[1])))
+        next(names for c, names in out if c == cat).remove(drop)
         total -= 1
     return [(c, n) for c, n in out if n]
 
