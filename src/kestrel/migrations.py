@@ -200,6 +200,56 @@ def _v11_incremental(db: sqlite3.Connection):
     """)
 
 
+def _v12_stage2(db: sqlite3.Connection):
+    """Stage 2: LLM call log and response cache, JD extractions, scores, drafts."""
+    _script(db, """
+    CREATE TABLE llm_calls (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        run_id TEXT,
+        provider TEXT, model TEXT, tier TEXT,
+        purpose TEXT, job_id TEXT,
+        prompt_name TEXT, prompt_version INTEGER, prompt_hash TEXT,
+        input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0,
+        cost_usd REAL DEFAULT 0, latency_ms INTEGER DEFAULT 0,
+        cached INTEGER DEFAULT 0, attempts INTEGER DEFAULT 1,
+        ok INTEGER DEFAULT 1, error TEXT
+    );
+    CREATE INDEX llm_calls_at ON llm_calls(at);
+    CREATE TABLE llm_cache (
+        key TEXT PRIMARY KEY,
+        model TEXT, schema_name TEXT, prompt_version INTEGER,
+        output_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE jd_requirements (
+        jd_hash TEXT PRIMARY KEY,
+        data_json TEXT NOT NULL,
+        model TEXT, prompt_version INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE scores (
+        job_id TEXT PRIMARY KEY,
+        score INTEGER, tier TEXT, confidence TEXT,
+        data_json TEXT NOT NULL,
+        profile_hash TEXT, model TEXT, prompt_version INTEGER, weights_version INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE drafts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        content_hash TEXT NOT NULL,
+        path TEXT,
+        status TEXT NOT NULL,
+        verify_json TEXT,
+        cost_usd REAL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE (job_id, version)
+    )
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -212,6 +262,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v9_company_resolver,
     _v10_signals,
     _v11_incremental,
+    _v12_stage2,
 ]
 
 LATEST = len(MIGRATIONS)

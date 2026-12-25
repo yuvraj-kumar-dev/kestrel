@@ -57,6 +57,12 @@ By hand:
 | `outcome <#> rejected\|interview\|offer\|withdrawn\|ghosted` | Record what happened. A rejection starts the company cooldown |
 | `digest [--dry-run] [--all]` | Send jobs shortlisted since the last digest to the `notify.channels` in `kestrel.yaml` |
 | `schedule install [--every 6h] [--dry-run] / show / remove` | Run `discover --digest` on a schedule (Windows Task Scheduler, or cron) |
+| `setup --resume cv.pdf [--yes]` | Build `master.yaml` from your CV (PDF, DOCX, Markdown or text), confirm each block, answer a short preferences interview. `--packet` / `--proposal file.json` let an agent (Claude Code, Codex) do the reading with no API key |
+| `llm check [--ping]` | Which key, provider, models and prices will be used; `--ping` tests them |
+| `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
+| `why <#>` | A score explained: every requirement with the facts that support it, the dimensions, the caps |
+| `draft <#> [--pages N]` | Tailored resume PDF; every bullet verified against your facts or replaced by them |
+| `cost [--days 30]` | LLM spend by purpose and model |
 | `doctor [--fix]` | Config, profile, database integrity, data folder and disk space, board health. `--fix` compacts and vacuums the database |
 
 ### Preferences
@@ -74,6 +80,18 @@ How the filters decide:
 ### How dedupe works
 
 A role's fingerprint is its normalized company and title. The same role in an overlapping place is a **duplicate**. In another city, it is a **sibling** (kept and linked; set `dedupe.other_city: drop` in `kestrel.yaml` to drop it instead). A closed role that reappears under a new ID is a **repost**. A role you already submitted is flagged **already applied**.
+
+### Scoring and tailoring (your own API key)
+
+Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestrel.yaml`), then `kestrel llm check --ping`. kestrel calls the providers through its own small layer over the official SDKs:
+
+- Every call has a versioned prompt (`src/kestrel/prompts/*.md`), an output schema, a cache entry and a log row. A re-run costs nothing; `kestrel cost` shows the spend; `llm.max_usd_per_run` and `llm.max_usd_per_day` stop a run cleanly.
+- **The model never gives the score.** It extracts the posting's requirements and says, for each, which of your fact ids support it. Code checks every citation, counts years from your role dates, and computes the score, caps (for example must-have coverage under 60% caps at 60) and tier (apply 75+, maybe 60-74, skip).
+- **Drafts are fail-closed.** Each rewritten bullet must cite facts from its own role. Code checks numbers, tools, and scope words like "led", then a judge model checks that the facts entail it. Any failure uses your fact's own words instead. A draft is marked drafted only when every bullet passed or fell back and the PDF reads back correctly (all sections and bullets in order, within the page budget).
+- **What is sent:** your fact texts, skills and the posting. Your email, phone and links are never sent; `setup` strips them from the CV text in code before the model sees it, and fills them in itself.
+- Default models: Claude Haiku 5.5 / Sonnet 5.5, or Gemini 3.5 Flash-Lite / 3.6 Flash. Change them under `llm.models`. Prices are list prices at the time of writing; override them under `llm.prices`.
+
+Measured on 4 real postings: about $0.006 per scored job and $0.008 per draft on Gemini.
 
 ### How discovery stays fast
 

@@ -38,9 +38,21 @@ dedupe:
   other_city: link
 
 llm:
-  # Used from phase 2 (scoring and drafting). Any LiteLLM model string.
-  default: gemini/gemini-2.5-flash
-  strong: anthropic/claude-sonnet-5-5
+  # Scoring and drafting use your own key: ANTHROPIC_API_KEY or GEMINI_API_KEY (environment
+  # only, never this file). auto picks Claude if its key is set, else Gemini.
+  provider: auto            # auto | anthropic | gemini
+  # Models per tier. cheap: requirements and matching; strong: CV import and resume rewrite;
+  # judge: the verifier. Uncomment to override the defaults shown by `kestrel llm check`.
+  # models:
+  #   anthropic: {cheap: claude-haiku-5-5, strong: claude-sonnet-5-5, judge: claude-haiku-5-5}
+  #   gemini: {cheap: gemini-3.5-flash-lite, strong: gemini-3.6-flash, judge: gemini-3.5-flash-lite}
+  max_usd_per_run: 0.50     # a run stops cleanly here
+  max_usd_per_day: 2.00
+  # prices: {my-model: [0.30, 2.50]}   # USD per million tokens (input, output), if a price changed
+
+scoring:
+  # weights: {must_have: 0.40, nice_to_have: 0.10, trajectory_fit: 0.15, domain_fit: 0.10,
+  #           seniority_fit: 0.10, red_flags: 0.05, freshness: 0.05, legitimacy: 0.05}
 
 notify:
   # Where `kestrel digest` sends new shortlisted jobs: console, desktop, ntfy, email.

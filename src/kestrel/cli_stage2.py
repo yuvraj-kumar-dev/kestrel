@@ -1,0 +1,394 @@
+"""Stage 2 commands: setup --resume, score, why, draft, cost, llm check.
+
+Registered on the main app at the end of kestrel.cli. LLM modules are imported inside each
+command so the rest of the CLI starts fast.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import typer
+import yaml
+from rich.table import Table
+
+from kestrel.cli import _open, app, console
+from kestrel.models import Stage
+from kestrel.profile import Profile, validate_profile
+
+llm_app = typer.Typer(help="Check the LLM setup (keys, models, prices).", no_args_is_help=True)
+app.add_typer(llm_app, name="llm")
+
+
+def _profile_or_exit(ws) -> Profile:
+    report = validate_profile(ws.load_profile())
+    if not report.ok:
+        for e in report.errors:
+            console.print(f"[red]profile error[/red] {e}")
+        console.print("Fix data/profile/master.yaml (or run `kestrel setup --resume <cv>`), then retry.")
+        raise typer.Exit(1)
+    return report.profile
+
+
+def _gateway(ws, store):
+    from kestrel.llm import Gateway
+
+    return Gateway.from_workspace(ws, store)
+
+
+def _llm_fail(exc) -> None:
+    console.print(f"[red]{exc}[/red]")
+    raise typer.Exit(1)
+
+
+# ---- setup ----------------------------------------------------------------------------------
+
+def _show_block(kind: str, head: str, facts: list) -> None:
+    console.print(f"\n[bold]{kind}:[/bold] {head}", markup=True, highlight=False)
+    for f in facts:
+        tags = f" [dim]({', '.join(f.skills)})[/dim]" if f.skills else ""
+        console.print(f"  - {f.text}{tags}", highlight=False)
+
+
+def _ask_list(label: str, current: list[str]) -> list[str]:
+    raw = typer.prompt(label + " (comma separated)", default=", ".join(current), show_default=True)
+    return [x.strip() for x in raw.split(",") if x.strip()]
+
+
+def _interview(prefs: dict) -> dict:
+    """A short preferences interview; Enter keeps the shown value."""
+    console.print("\n[bold]Preferences[/bold] (Enter keeps the value shown)")
+    prefs = dict(prefs)
+    prefs["title_include"] = _ask_list("Job titles to look for", prefs.get("title_include") or [])
+    prefs["title_exclude"] = _ask_list("Title words to exclude", prefs.get("title_exclude") or [])
+    prefs["locations"] = _ask_list("Cities you can work in on-site or hybrid", prefs.get("locations") or [])
+    home = typer.prompt("Home country (ISO-2, e.g. IN, US)", default=prefs.get("home_country") or "")
+    prefs["home_country"] = home.strip().upper() or None
+    prefs["remote_ok"] = typer.confirm("Open to remote roles?", default=prefs.get("remote_ok", True))
+    prefs["remote_regions"] = _ask_list("Where can you work remotely from (e.g. IN, APAC, EU)",
+                                        prefs.get("remote_regions") or ([home.upper()] if home else []))
+    level = typer.prompt("Highest level to consider (intern, junior, mid, senior, lead; blank = any)",
+                         default=prefs.get("seniority_max") or "")
+    prefs["seniority_max"] = level.strip().lower() or None
+    floor = typer.prompt("Minimum annual pay (blank = none)", default=str(prefs.get("salary_floor") or ""))
+    prefs["salary_floor"] = int(floor.replace(",", "")) if floor.strip() else None
+    if prefs["salary_floor"]:
+        prefs["salary_currency"] = typer.prompt("Currency", default=prefs.get("salary_currency") or "USD").upper()
+    prefs["needs_sponsorship"] = typer.confirm("Do you need visa sponsorship for the roles you want?",
+                                               default=prefs.get("needs_sponsorship", False))
+    return prefs
+
+
+@app.command()
+def setup(
+    resume: Path = typer.Option(..., "--resume", "-r", exists=True, dir_okay=False,
+                                help="Your CV: .pdf, .docx, .md or .txt"),
+    proposal: Path = typer.Option(None, help="Use this ProfileProposal JSON instead of calling a model "
+                                             "(an agent such as Claude Code can write it; see --packet)."),
+    packet: bool = typer.Option(False, help="Print the task packet (prompt and schema) for an agent, then stop."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Keep every block and skip the preferences interview."),
+):
+    """Build master.yaml from your CV. Contact details stay local; every fact is checked against the CV."""
+    from kestrel import onboard
+    from kestrel.llm import LLMError
+
+    ws, store = _open()
+    text = onboard.extract_text(resume)
+    contact, redacted = onboard.split_contact(text)
+    gw = _gateway(ws, store)
+    task = gw.packet("onboard_cv", onboard.ProfileProposal, purpose="onboard", max_tokens=8000, resume=redacted)
+    if packet:
+        print(json.dumps(task.to_dict(), indent=2, ensure_ascii=False))
+        return
+    if proposal:
+        prop = onboard.ProfileProposal.model_validate_json(proposal.read_text(encoding="utf-8"))
+    else:
+        with console.status("Reading your CV...") if console.is_terminal else _null():
+            try:
+                prop = gw.run(task, onboard.ProfileProposal)
+            except LLMError as exc:
+                _llm_fail(f"{exc}\nOr let an agent write the proposal: `kestrel setup -r {resume} --packet`, "
+                          "then `--proposal file.json`.")
+    prop, g = onboard.ground(prop, redacted)
+    for d in g.dropped:
+        console.print(f"[yellow]dropped[/yellow] {d}", highlight=False)
+    for w in g.warnings:
+        console.print(f"[yellow]check[/yellow]   {w}", highlight=False)
+    if g.untagged:
+        console.print(f"[dim]removed skill tags not in the CV: {', '.join(sorted(set(g.untagged)))}[/dim]")
+
+    keep_roles, keep_projects = [], []
+    for r in prop.experience:
+        _show_block("Role", f"{r.title}, {r.company} ({r.start} - {r.end})", r.facts)
+        if yes or typer.confirm("Keep this role?", default=True):
+            keep_roles.append(r)
+    for p in prop.projects:
+        _show_block("Project", p.name, p.facts)
+        if yes or typer.confirm("Keep this project?", default=True):
+            keep_projects.append(p)
+    if prop.achievements:
+        _show_block("Achievements", "", prop.achievements)
+    prop = prop.model_copy(update={"experience": keep_roles, "projects": keep_projects})
+
+    existing = ws.load_profile()
+    data = onboard.to_profile(prop, contact, existing)
+    prefs = existing.get("preferences") or {}
+    data["preferences"] = prefs if yes else _interview(prefs)
+    if ws.profile_path.exists():
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        backup = ws.profile_path.with_name(f"master.{stamp}.bak.yaml")
+        backup.write_text(ws.profile_path.read_text(encoding="utf-8"), encoding="utf-8")
+        console.print(f"[dim]previous profile saved as {backup.name}[/dim]")
+    ws.profile_path.parent.mkdir(parents=True, exist_ok=True)
+    ws.profile_path.write_text("# Written by `kestrel setup`. Edit freely; keep fact ids stable.\n" +
+                               yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=110),
+                               encoding="utf-8")
+    report = validate_profile(data)
+    console.print(f"\nwrote {ws.profile_path}: {len(report.profile.facts()) if report.profile else 0} facts")
+    for e in report.errors:
+        console.print(f"[red]error[/red]   {e}")
+    for w in report.warnings:
+        console.print(f"[yellow]warning[/yellow] {w}", highlight=False)
+    if gw.calls:
+        console.print(f"[dim]LLM cost: ${gw.spent:.4f}[/dim]")
+    store.close()
+    if not report.ok:
+        raise typer.Exit(1)
+
+
+class _null:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+# ---- score / why --------------------------------------------------------------------------------
+
+@app.command()
+def score(
+    top: int = typer.Option(20, "--top", "-k", help="Score at most this many shortlisted jobs (best matches first)."),
+    rescore: bool = typer.Option(False, help="Score again even if already scored with this profile."),
+    dry_run: bool = typer.Option(False, help="Show which jobs would be scored; call no model."),
+):
+    """Score shortlisted jobs: requirements, evidence from your facts, and a score computed in code."""
+    from kestrel import pipeline
+    from kestrel.llm import BudgetExceeded, LLMError
+    from kestrel.score import profile_hash, rank, save_score, score_job
+
+    ws, store = _open()
+    profile = _profile_or_exit(ws)
+    if not dry_run:
+        with console.status("Fetching descriptions for shortlisted jobs...") if console.is_terminal else _null():
+            pipeline.hydrate_shortlisted(ws, store)
+    phash = profile_hash(profile)
+    done = {r[0] for r in store.db.execute("SELECT job_id FROM scores WHERE profile_hash = ?", (phash,))}
+    rows = [dict(r) for r in store.query(stages=[Stage.SHORTLISTED.value, Stage.SCORED.value], limit=None)]
+    rows = [r for r in rows if r["description"] and (rescore or r["id"] not in done)]
+    if not rows:
+        console.print("Nothing to score: no shortlisted jobs with a description that are not scored yet.")
+        raise typer.Exit(0)
+    ranked = rank(rows, profile)
+    picked, skipped = ranked[:top], ranked[top:]
+    if skipped:
+        console.print(f"[dim]{len(skipped)} lower-ranked job(s) not scored this run (raise --top to include)[/dim]")
+    if dry_run:
+        for s, r in picked:
+            console.print(f"  {s:6.1f}  #{r['num']} {r['company']}: {r['title']}", highlight=False)
+        return
+    gw = _gateway(ws, store)
+    weights = ((ws.config.get("scoring") or {}).get("weights")) or None
+    results = []
+    for i, (_, r) in enumerate(picked, 1):
+        try:
+            with console.status(f"Scoring {i}/{len(picked)}: {r['company']}") if console.is_terminal else _null():
+                data = score_job(gw, store.db, r, profile, weights)
+        except BudgetExceeded as exc:
+            console.print(f"[yellow]stopped: {exc}[/yellow]")
+            break
+        except LLMError as exc:
+            console.print(f"[red]#{r['num']} failed:[/red] {exc}", highlight=False)
+            continue
+        save_score(store.db, r["id"], data, profile)
+        store.set_stage(r["id"], Stage.SCORED)
+        results.append((r, data))
+    t = Table(box=None)
+    for c in ("#", "Score", "Tier", "Conf", "Company", "Title"):
+        t.add_column(c)
+    for r, d in sorted(results, key=lambda x: -x[1]["score"]):
+        style = {"apply": "green", "maybe": "yellow"}.get(d["tier"], "dim")
+        t.add_row(str(r["num"]), str(d["score"]), f"[{style}]{d['tier']}[/{style}]", d["confidence"],
+                  r["company"], r["title"])
+    console.print(t)
+    console.print(f"scored {len(results)}; {gw.calls} model call(s), {gw.cache_hits} from cache, "
+                  f"${gw.spent:.4f}. `kestrel why <#>` explains a score.")
+    store.close()
+
+
+def _score_row(store, ref: str):
+    job = store.get(ref)
+    if not job:
+        console.print(f"[red]No job {ref}[/red]")
+        raise typer.Exit(1)
+    row = store.db.execute("SELECT * FROM scores WHERE job_id = ?", (job["id"],)).fetchone()
+    return job, (json.loads(row["data_json"]) if row else None)
+
+
+@app.command()
+def why(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`.")):
+    """Explain a job's score: each requirement with the facts that support it, dimensions and caps."""
+    ws, store = _open()
+    job, data = _score_row(store, ref)
+    if not data:
+        console.print(f"#{job['num']} is not scored yet. Run `kestrel score`.")
+        raise typer.Exit(1)
+    profile = validate_profile(ws.load_profile()).profile
+    facts = profile.facts() if profile else {}
+    style = {"apply": "green", "maybe": "yellow"}.get(data["tier"], "red")
+    console.print(f"[bold]#{job['num']} {job['company']}: {job['title']}[/bold]", highlight=False)
+    console.print(f"Score [bold]{data['score']}[/bold] ([{style}]{data['tier']}[/{style}], confidence "
+                  f"{data['confidence']}); before caps {data['raw']}")
+    for c in data["caps"]:
+        console.print(f"  [red]cap[/red] {c}", highlight=False)
+    t = Table(box=None, title="Requirements")
+    for c in ("", "Req", "Evidence"):
+        t.add_column(c, overflow="fold")
+    mark = {"strong": "[green]strong[/green]", "partial": "[yellow]partial[/yellow]", "none": "[red]none[/red]",
+            "unknown": "[dim]unknown[/dim]"}
+    for m in data["matrix"]:
+        ev = "; ".join(f"{f}: {facts[f].text[:70]}" if f in facts else f for f in m["fact_ids"])
+        t.add_row(mark[m["status"]], f"[{m['kind']}] {m['text']}", ev)
+    console.print(t)
+    d = Table(box=None, title="Dimensions")
+    for c in ("Dimension", "Value", "Weight", "Why"):
+        d.add_column(c, overflow="fold")
+    for k, v in data["dims"].items():
+        d.add_row(k, "unknown" if v is None else f"{v:.2f}", f"{data['weights'][k]:.2f}", data["why"].get(k, ""))
+    console.print(d)
+    for n in data.get("notes", []):
+        console.print(f"[dim]note: {n}[/dim]", highlight=False)
+    if data.get("injection_flags"):
+        console.print("[red]![/red] this posting contains text aimed at AI tools; it was treated as data")
+    console.print(f"[dim]{data.get('model')}, prompt v{data.get('prompt_version')}, weights v{data['weights_version']}"
+                  "[/dim]")
+    store.close()
+
+
+# ---- draft ----------------------------------------------------------------------------------------
+
+@app.command()
+def draft(
+    ref: str = typer.Argument(..., help="Job # from `kestrel jobs` (must be scored)."),
+    pages: int = typer.Option(None, help="Page budget (default: 1 under 8 years of experience, else 2)."),
+):
+    """Write a tailored resume PDF. Every bullet is verified against your facts or replaced by them."""
+    from kestrel.draft import make_draft
+    from kestrel.llm import LLMError
+
+    ws, store = _open()
+    profile = _profile_or_exit(ws)
+    job, data = _score_row(store, ref)
+    if not data:
+        console.print(f"#{job['num']} is not scored yet. Run `kestrel score` first.")
+        raise typer.Exit(1)
+    gw = _gateway(ws, store)
+    try:
+        with console.status("Drafting and verifying...") if console.is_terminal else _null():
+            report = make_draft(gw, store.db, dict(job), data, profile, ws.data_dir / "drafts", pages)
+    except LLMError as exc:
+        _llm_fail(exc)
+    for b in report["bullets"]:
+        if b["status"] == "fallback":
+            console.print(f"[yellow]fallback[/yellow] {b['text'][:80]}", highlight=False)
+            console.print(f"  [dim]proposed: {b['proposed'][:100]}\n  why: {'; '.join(b['problems'])}[/dim]",
+                          highlight=False)
+    ats = report["ats"]
+    kc = ats["keyword_coverage"]
+    console.print(f"{report['verified']} bullet(s) verified, {report['fallback']} replaced by your own fact text; "
+                  f"{ats['pages']} page(s)")
+    if kc["ratio"] is not None:
+        console.print(f"keywords: {len(kc['present'])}/{len(kc['supported'])} of the job's stack that your profile "
+                      "supports are in the resume")
+    for p in ats["problems"]:
+        console.print(f"[red]ATS check[/red] {p}", highlight=False)
+    if report["gate_passed"]:
+        store.set_stage(job["id"], Stage.DRAFTED)
+        console.print(f"[green]drafted[/green] v{report['version']}: {report['pdf']}", highlight=False)
+    else:
+        console.print("[red]draft did not pass the checks; not marked drafted[/red]")
+    console.print(f"[dim]LLM cost ${gw.spent:.4f}[/dim]")
+    store.close()
+    if not report["gate_passed"]:
+        raise typer.Exit(1)
+
+
+# ---- cost / llm check -------------------------------------------------------------------------------
+
+@app.command()
+def cost(days: int = typer.Option(30, help="Look back this many days.")):
+    """LLM spend by purpose and model."""
+    from kestrel.llm import cost_report
+
+    _, store = _open()
+    rep = cost_report(store.db, days)
+    if not rep["rows"]:
+        console.print(f"No LLM calls in the last {days} days.")
+        return
+    t = Table(box=None)
+    for c in ("Purpose", "Model", "Calls", "Cached", "Jobs", "In tok", "Out tok", "Failed", "USD"):
+        t.add_column(c, justify="right" if c not in ("Purpose", "Model") else "left")
+    for r in rep["rows"]:
+        t.add_row(r["purpose"] or "", r["model"] or "", str(r["calls"]), str(r["cached"] or 0), str(r["jobs"]),
+                  f"{r['input_tokens'] or 0:,}", f"{r['output_tokens'] or 0:,}", str(r["failed"] or 0),
+                  f"{r['cost'] or 0:.4f}")
+    console.print(t)
+    console.print(f"total ${rep['total']:.4f} over {days} days")
+    if rep["unpriced"]:
+        console.print(f"[yellow]no price for {', '.join(rep['unpriced'])}: set llm.prices in kestrel.yaml[/yellow]")
+    store.close()
+
+
+@llm_app.command("check")
+def llm_check(ping: bool = typer.Option(False, help="Make one tiny call to confirm the key and model work.")):
+    """Show which provider and models would be used. With --ping, test them."""
+    from pydantic import BaseModel
+
+    from kestrel.llm import Gateway, LLMError, LLMSettings, TaskPacket, output_schema
+    from kestrel.llm.providers import KEY_ENV, has_key
+
+    ws, store = _open()
+    s = LLMSettings.from_config(ws.config)
+    for p, envs in KEY_ENV.items():
+        state = "[green]set[/green]" if has_key(p) else "[dim]not set[/dim]"
+        console.print(f"{p:10} {' or '.join(envs)}: {state}")
+    try:
+        provider = s.resolve_provider()
+    except LLMError as exc:
+        _llm_fail(exc)
+    console.print(f"provider: [bold]{provider}[/bold] (llm.provider: {s.provider})")
+    for tier in ("cheap", "strong", "judge"):
+        m = s.model(provider, tier)
+        price = s.price(m)
+        console.print(f"  {tier:6} {m}" + (f"  ${price[0]}/${price[1]} per M tokens" if price else
+                                          "  [yellow]no price: set llm.prices[/yellow]"))
+    console.print(f"budget: ${s.max_usd_per_run:.2f} per run, ${s.max_usd_per_day:.2f} per day")
+    if ping:
+        class Pong(BaseModel):
+            ok: bool
+            word: str
+
+        gw = Gateway(s, store.db)
+        for tier in ("cheap", "strong"):
+            pk = TaskPacket("ping", "ping", 1, tier, "Reply with JSON only.",
+                            f"Return ok=true and word='kestrel'. ({datetime.now(UTC).isoformat()})", "Pong",
+                            output_schema(Pong), max_tokens=200)
+            try:
+                out = gw.run(pk, Pong)
+                console.print(f"  {tier}: [green]ok[/green] ({out.word})")
+            except LLMError as exc:
+                console.print(f"  {tier}: [red]failed[/red] {exc}")
+        console.print(f"[dim]cost ${gw.spent:.5f}[/dim]")
+    store.close()

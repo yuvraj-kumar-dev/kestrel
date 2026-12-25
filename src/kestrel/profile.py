@@ -63,6 +63,25 @@ class Experience(_Strict):
         return "" if v is None else str(v)
 
 
+class Project(_Strict):
+    """A project (side project, open source, coursework). Its facts can be cited like work facts."""
+
+    id: str
+    name: str = ""
+    url: str = ""
+    start: str = ""
+    end: str = ""
+    skills: list[str] = Field(default_factory=list)  # the stack, e.g. [Python, FastAPI]
+    facts: list[Fact] = Field(default_factory=list)
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _date_text(cls, v):
+        if isinstance(v, date):
+            return f"{v.year:04d}-{v.month:02d}"
+        return "" if v is None else str(v)
+
+
 class Skill(_Strict):
     name: str = ""
     years: float = 0
@@ -79,6 +98,8 @@ class Profile(_Strict):
     identity: Identity = Field(default_factory=Identity)
     summary: str = ""
     experience: list[Experience] = Field(default_factory=list)
+    projects: list[Project] = Field(default_factory=list)
+    achievements: list[Fact] = Field(default_factory=list)
     skills: list[Skill] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
     certifications: list[str | dict] = Field(default_factory=list)
@@ -87,7 +108,30 @@ class Profile(_Strict):
     writing_samples: list[str] = Field(default_factory=list)
 
     def facts(self) -> dict[str, Fact]:
-        return {f.id: f for e in self.experience for f in e.facts}
+        """Every citable fact: work, projects and achievements."""
+        out = {f.id: f for e in self.experience for f in e.facts}
+        out.update({f.id: f for p in self.projects for f in p.facts})
+        out.update({f.id: f for f in self.achievements})
+        return out
+
+    def owner(self, fact_id: str) -> Experience | Project | None:
+        """The role or project a fact belongs to (None for an achievement)."""
+        for block in [*self.experience, *self.projects]:
+            if any(f.id == fact_id for f in block.facts):
+                return block
+        return None
+
+    def skill_names(self) -> list[str]:
+        names = [s.name for s in self.skills if s.name.strip()]
+        for block in [*self.experience, *self.projects]:
+            names += getattr(block, "skills", [])
+            names += [k for f in block.facts for k in f.skills]
+        seen, out = set(), []
+        for n in names:
+            if n.lower() not in seen:
+                seen.add(n.lower())
+                out.append(n)
+        return out
 
 
 @dataclass
@@ -166,6 +210,29 @@ def validate_profile(raw: dict) -> ProfileReport:
             if len(text) > FACT_MAX_CHARS:
                 warn(f"fact {fact.id}: {len(text)} characters; split it (max {FACT_MAX_CHARS})")
 
+    for i, proj in enumerate(profile.projects):
+        where = f"projects[{i}] ({proj.id})"
+        if proj.id in seen_exp:
+            err(f"{where}: duplicate id '{proj.id}'")
+        seen_exp.add(proj.id)
+        if not proj.name.strip():
+            err(f"{where}: name is empty")
+        if not proj.facts:
+            err(f"{where}: needs at least one fact")
+        for fact in proj.facts:
+            if fact.id in seen_fact:
+                err(f"{where}: duplicate fact id '{fact.id}'")
+            seen_fact.add(fact.id)
+            if not fact.text.strip():
+                err(f"fact {fact.id}: text is empty")
+            elif len(fact.text) > FACT_MAX_CHARS:
+                warn(f"fact {fact.id}: {len(fact.text)} characters; split it (max {FACT_MAX_CHARS})")
+    for fact in profile.achievements:
+        if fact.id in seen_fact:
+            err(f"achievements: duplicate fact id '{fact.id}'")
+        seen_fact.add(fact.id)
+        if not fact.text.strip():
+            err(f"fact {fact.id}: text is empty")
     for skill in profile.skills:
         if not skill.name.strip():
             if skill.evidence:

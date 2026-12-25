@@ -9,7 +9,6 @@ from __future__ import annotations
 import random
 import threading
 import time
-from collections import defaultdict
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
@@ -17,6 +16,8 @@ import httpx
 
 USER_AGENT = "kestrel/0.1 (personal job search tool)"
 RETRY_STATUS = {429, 500, 502, 503, 504}
+# Hosts that rate-limit parallel requests hard (Workable answers 429 at 4 in flight).
+HOST_LIMITS = {"apply.workable.com": 1}
 
 
 def _retry_after(resp: httpx.Response, cap: float) -> float | None:
@@ -40,12 +41,16 @@ class RetryingClient:
         self._own = client is None
         self.attempts, self.base_delay, self.max_delay = attempts, base_delay, max_delay
         self.sleep = sleep
-        self._locks: dict[str, threading.Semaphore] = defaultdict(lambda: threading.Semaphore(per_host))
+        self.per_host = per_host
+        self._locks: dict[str, threading.Semaphore] = {}
         self._locks_guard = threading.Lock()
 
     def _host_lock(self, url: str) -> threading.Semaphore:
+        host = urlsplit(url).hostname or ""
         with self._locks_guard:
-            return self._locks[urlsplit(url).hostname or ""]
+            if host not in self._locks:
+                self._locks[host] = threading.Semaphore(min(self.per_host, HOST_LIMITS.get(host, self.per_host)))
+            return self._locks[host]
 
     def _backoff(self, attempt: int) -> float:
         return min(self.base_delay * 2 ** attempt, self.max_delay) * random.uniform(0.75, 1.25)

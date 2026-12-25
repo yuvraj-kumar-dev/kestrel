@@ -166,6 +166,11 @@ def _resolve_and_add(ws: Workspace, store: Store, names: list[str], yes: bool) -
         if len(hits) > 1 and hits[1].job_count > 0:
             console.print(f"  [yellow]Found on {len(hits)} ATSs.[/yellow] The one with the most jobs is the likely "
                           "live board; the others may be old.")
+        if yes and best.job_count == 0:
+            # Some ATSs answer for any slug; with nobody choosing, an empty match is not added.
+            console.print(f"  [yellow]{name}: not added[/yellow], the only match has 0 open jobs (likely the wrong "
+                          f"company). Add it by hand if you are sure: `kestrel watch add {best.board}`")
+            continue
         picks = [best] if yes else [h for h in hits if typer.confirm(f"  Add {h.board}?", default=h is best)]
         for h in picks:
             display = name.strip()
@@ -232,7 +237,15 @@ def watch_import(path: Path = typer.Argument(..., exists=True, help="CSV with a 
 def watch_remove(refs: list[str]):
     """Remove boards from the watchlist."""
     ws, _ = _open()
-    current = [r for r in ws.watchlist if r not in refs]
+
+    def bare(ref: str) -> str:  # "ashby:openai=OpenAI" -> "ashby:openai"; case-insensitive
+        return ref.split("=", 1)[0].strip().lower()
+
+    drop = {bare(r) for r in refs}
+    current = [r for r in ws.watchlist if bare(r) not in drop]
+    missing = drop - {bare(r) for r in ws.watchlist}
+    for m in sorted(missing):
+        console.print(f"[yellow]{m} is not in the watchlist[/yellow]")
     ws.config.setdefault("sources", {})["watchlist"] = current
     ws.save_config()
     console.print(f"Watchlist now has {len(current)} boards.")
@@ -681,6 +694,8 @@ def stats():
             console.print(f"  {n:>5}  {reason}")
     store.close()
 
+
+from kestrel import cli_stage2 as _stage2  # noqa: E402, F401  (registers setup, score, why, draft, cost, llm)
 
 if __name__ == "__main__":
     app()
