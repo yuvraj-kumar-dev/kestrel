@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel
 
 from kestrel.draft import TECH_LEXICON, Bullet, Rewrite, ats_check, compile_pdf, render_typst, select_facts, verify
+from kestrel.keywords import job_keywords
 from kestrel.llm import BudgetExceeded, FakeProvider, Gateway, LLMError, LLMSettings, TaskPacket, output_schema
 from kestrel.llm.prompts import all_prompts
 from kestrel.onboard import PFact, PProject, ProfileProposal, PRole, ground, split_contact, to_profile
@@ -135,7 +136,7 @@ def test_grounding_drops_invented_numbers_and_tags():
     out, g = ground(prop, cv)
     assert [f.text for f in out.experience[0].facts] == ["Built a RAG pipeline with Python"]
     assert out.experience[0].facts[0].skills == ["RAG", "Python"]
-    assert out.skills == ["Python"] and "Kubernetes" in g.untagged and "Terraform" in g.untagged
+    assert [x.name for x in out.skills] == ["Python"] and "Kubernetes" in g.untagged and "Terraform" in g.untagged
     assert g.dropped and "3M" in g.dropped[0]
     data = to_profile(out, split_contact("a@b.co")[0])
     assert data["experience"][0]["facts"][0]["id"] == "exp1.f1" and data["projects"][0]["facts"][0]["id"] == "proj1.f1"
@@ -248,10 +249,11 @@ def test_every_chosen_fact_appears_and_pdf_reads_back(profile):
     out, chosen = _verify(profile, [])  # the model wrote nothing: all facts verbatim
     assert {f for c in out for f in c.fact_ids} == {f for fids in chosen.values() for f in fids}
     job = {"title": "ML Engineer", "company": "Beta"}
-    pdf = compile_pdf(render_typst(profile, out, ["Python", "RAG"], job))
-    report = ats_check(pdf, profile, out, 1, REQS.tech_stack)
+    pdf = compile_pdf(render_typst(profile, out, [("Languages", ["Python"]), ("LLM", ["RAG"])], job))
+    report = ats_check(pdf, profile, out, 1, job_keywords(REQS.model_dump()))
     assert report["ok"], report["problems"]
-    assert report["pages"] == 1 and "python" in report["keyword_coverage"]["present"]
+    assert report["pages"] == 1 and "python" in report["keywords"]["present"]
+    assert report["keywords"]["gaps"] == ["kubernetes"]
 
 
 def test_typst_strings_are_not_markup(profile):

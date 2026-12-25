@@ -306,12 +306,20 @@ def draft(
             console.print(f"  [dim]proposed: {b['proposed'][:100]}\n  why: {'; '.join(b['problems'])}[/dim]",
                           highlight=False)
     ats = report["ats"]
-    kc = ats["keyword_coverage"]
-    console.print(f"{report['verified']} bullet(s) verified, {report['fallback']} replaced by your own fact text; "
-                  f"{ats['pages']} page(s)")
-    if kc["ratio"] is not None:
-        console.print(f"keywords: {len(kc['present'])}/{len(kc['supported'])} of the job's stack that your profile "
-                      "supports are in the resume")
+    kw = ats["keywords"]
+    tail = report["tailoring"]
+    fill = f", page filled {int(ats['fill'] * 100)}%" if ats.get("fill") else ""
+    console.print(f"{tail['rewritten']}/{tail['bullets']} bullets tailored, {report['fallback']} kept as your fact "
+                  f"text; summary {tail['summary']}; {ats['pages']} page(s){fill}")
+    if kw["match_rate"] is not None:
+        console.print(f"job keywords in the resume: {len(kw['present'])}/{len(kw['job'])} "
+                      f"({int(kw['match_rate'] * 100)}%); of those your profile supports: "
+                      f"{int((kw['supported_coverage'] or 0) * 100)}%")
+    if kw["gaps"]:
+        console.print(f"[dim]not in your profile (left out, never invented): {', '.join(kw['gaps'])}[/dim]",
+                      highlight=False)
+    for w in ats["warnings"]:
+        console.print(f"[yellow]note[/yellow] {w}", highlight=False)
     for p in ats["problems"]:
         console.print(f"[red]ATS check[/red] {p}", highlight=False)
     if report["gate_passed"]:

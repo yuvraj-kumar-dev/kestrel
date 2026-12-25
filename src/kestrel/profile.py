@@ -31,6 +31,7 @@ class Links(_Strict):
 
 class Identity(_Strict):
     name: str = ""
+    headline: str = ""  # e.g. "Machine Learning Engineer", shown under the name
     email: str = ""
     phone: str = ""
     location: str = ""
@@ -84,6 +85,7 @@ class Project(_Strict):
 
 class Skill(_Strict):
     name: str = ""
+    category: str = ""  # e.g. "Languages", "ML & Deep Learning"; groups the resume's skills section
     years: float = 0
     evidence: list[str] = Field(default_factory=list)
 

@@ -17,7 +17,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from kestrel.textnum import ungrounded
 
@@ -45,6 +45,11 @@ class PProject(BaseModel):
     facts: list[PFact] = Field(default_factory=list)
 
 
+class PSkill(BaseModel):
+    name: str
+    category: str = ""  # e.g. Languages, ML & Deep Learning, LLM & GenAI, Data, Backend & Cloud
+
+
 class PEducation(BaseModel):
     school: str
     degree: str
@@ -53,13 +58,20 @@ class PEducation(BaseModel):
 
 class ProfileProposal(BaseModel):
     name: str
+    headline: str = ""
     location: str = ""
     summary: str = ""
     experience: list[PRole] = Field(default_factory=list)
     projects: list[PProject] = Field(default_factory=list)
     achievements: list[PFact] = Field(default_factory=list)
-    skills: list[str] = Field(default_factory=list)
+    skills: list[PSkill] = Field(default_factory=list)
     education: list[PEducation] = Field(default_factory=list)
+
+    @field_validator("skills", mode="before")
+    @classmethod
+    def _plain_names(cls, v):
+        """Older proposals list skills as plain names."""
+        return [{"name": x} if isinstance(x, str) else x for x in (v or [])]
 
 
 # ---- text extraction ----------------------------------------------------------------------
@@ -82,7 +94,7 @@ def extract_text(path: Path) -> str:
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _PHONE = re.compile(r"(?<!\w)\+?\d[\d ()-]{8,}\d(?!\w)")
-_URL = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com/in/[\w-]+|github\.com/[\w-]+|"
+_URL = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com/in/[\w-]+|github\.com/[\w-]+(?:/[\w.-]+)*|"
                   r"[\w-]+(?:\.[\w-]+)*\.(?:com|dev|io|app|me|ai|in|org|net|site)(?:/[\w./-]*)?)", re.I)
 _MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
 
@@ -167,13 +179,15 @@ def ground(p: ProfileProposal, cv: str) -> tuple[ProfileProposal, Grounding]:
         roles.append(r.model_copy(update={"facts": _clean_facts(r.facts, cv, g)}))
     projects = [pr.model_copy(update={"facts": _clean_facts(pr.facts, cv, g),
                                       "skills": [s for s in pr.skills if _mentions(cv, s)]}) for pr in p.projects]
+    if p.headline and ungrounded(p.headline, cv):
+        p = p.model_copy(update={"headline": ""})
     achievements = _clean_facts(p.achievements, cv, g)
     skills = []
     for s in p.skills:
-        if _mentions(cv, s):
+        if _mentions(cv, s.name):
             skills.append(s)
         else:
-            g.untagged.append(s)
+            g.untagged.append(s.name)
     out = p.model_copy(update={"experience": roles, "projects": projects, "achievements": achievements,
                                "skills": skills, "summary": "" if ungrounded(p.summary, cv) else p.summary})
     return out, g
@@ -188,6 +202,22 @@ def _date(v: str) -> str:
     if m := re.match(r"^(\d{1,2})[/-](\d{4})$", v):
         return f"{m.group(2)}-{int(m.group(1)):02d}"
     return v
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _link_matches(url: str, project_name: str) -> bool:
+    """Does the URL name the project? github.com/me/DryRunAI or dryrunai.onrender.com -> "DryRunAI"."""
+    bare = re.sub(r"^(https?://)?(www\.)?", "", url.strip()).rstrip("/")
+    parts = bare.split("/")
+    host = parts[0].split(".")[0]
+    candidates = [parts[-1]] if len(parts) > 1 else []
+    if host not in ("github", "gitlab", "huggingface", "kaggle", "linkedin", "medium"):
+        candidates.append(host)
+    name = _squash(project_name)
+    return any(len(_squash(c)) >= 4 and _squash(c) in name for c in candidates)
 
 
 def to_profile(p: ProfileProposal, contact: Contact, existing: dict | None = None) -> dict:
@@ -219,14 +249,28 @@ def to_profile(p: ProfileProposal, contact: Contact, existing: dict | None = Non
     all_facts = [f for e in experience + projects for f in e["facts"]] + achievements
     skills = []
     for s in p.skills:
-        ev = list(dict.fromkeys(fact_ids_by_skill.get(s.lower(), []) +
-                                [f["id"] for f in all_facts if _mentions(f["text"], s)]))
-        skills.append({"name": s, "evidence": ev})
-    links = {"linkedin": contact.linkedin, "github": contact.github, "portfolio": contact.portfolio}
-    if contact.other:
-        links["other"] = contact.other
+        ev = list(dict.fromkeys(fact_ids_by_skill.get(s.name.lower(), []) +
+                                [f["id"] for f in all_facts if _mentions(f["text"], s.name)]))
+        d = {"name": s.name, "evidence": ev}
+        if s.category:
+            d["category"] = s.category
+        skills.append(d)
+    other = list(contact.other)
+    portfolio = contact.portfolio
+    for pr in projects:  # a link in the CV whose name matches a project is that project's link
+        url = next((u for u in [portfolio, *other] if u and _link_matches(u, pr["name"])), "")
+        if url == portfolio:
+            portfolio = ""
+        elif url:
+            other.remove(url)
+        if url:
+            pr["url"] = url
+    links = {"linkedin": contact.linkedin, "github": contact.github, "portfolio": portfolio}
+    if other:
+        links["other"] = other
     out = {
-        "identity": {"name": p.name, "email": contact.email, "phone": contact.phone, "location": p.location,
+        "identity": {"name": p.name, "headline": p.headline, "email": contact.email, "phone": contact.phone,
+                     "location": p.location,
                      "links": links,
                      "work_authorization": (existing.get("identity") or {}).get("work_authorization", "")},
         "summary": p.summary,

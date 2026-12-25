@@ -61,7 +61,7 @@ By hand:
 | `llm check [--ping]` | Which key, provider, models and prices will be used; `--ping` tests them |
 | `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
 | `why <#>` | A score explained: every requirement with the facts that support it, the dimensions, the caps |
-| `draft <#> [--pages N]` | Tailored resume PDF; every bullet verified against your facts or replaced by them |
+| `draft <#> [--pages N]` | Tailored resume PDF for the job's keywords; every line verified against your facts or replaced by them; ATS report |
 | `cost [--days 30]` | LLM spend by purpose and model |
 | `doctor [--fix]` | Config, profile, database integrity, data folder and disk space, board health. `--fix` compacts and vacuums the database |
 
@@ -87,11 +87,13 @@ Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestr
 
 - Every call has a versioned prompt (`src/kestrel/prompts/*.md`), an output schema, a cache entry and a log row. A re-run costs nothing; `kestrel cost` shows the spend; `llm.max_usd_per_run` and `llm.max_usd_per_day` stop a run cleanly.
 - **The model never gives the score.** It extracts the posting's requirements and says, for each, which of your fact ids support it. Code checks every citation, counts years from your role dates, and computes the score, caps (for example must-have coverage under 60% caps at 60) and tier (apply 75+, maybe 60-74, skip).
-- **Drafts are fail-closed.** Each rewritten bullet must cite facts from its own role. Code checks numbers, tools, and scope words like "led", then a judge model checks that the facts entail it. Any failure uses your fact's own words instead. A draft is marked drafted only when every bullet passed or fell back and the PDF reads back correctly (all sections and bullets in order, within the page budget).
+- **Drafts are tailored to the job's keywords.** Code takes the posting's hard keywords and splits them into the ones your profile supports (directly, through a synonym such as RAG / retrieval-augmented generation, or through a narrower skill: LLM work counts as GenAI) and the ones it doesn't. The model writes a summary for the job and rewrites your bullets around the requirements each fact matches, in the job's wording. Supported keywords all end up in the resume. Unsupported ones are listed as gaps and never written.
+- **Drafts are fail-closed.** Each bullet must cite facts from its own role; the summary must cite the facts it draws on. Code checks numbers, tools and keywords (in any spelling), scope words like "led", stated years of experience and filler, then a judge model checks that the facts entail the text. A failed bullet uses your fact's own words; a failed summary uses your profile's.
+- **The PDF is built for ATS and people.** It's a single column of real text with clickable links: name and headline, contact line, then Summary, Skills (grouped by category, the job's keywords first), Experience, Projects, Education and Achievements. kestrel picks the roomiest layout that fits the page budget. If none fits, it drops the least relevant lines. It then reads the PDF back as an ATS would. The report (`verify.json` and the command output) gives the keyword match rate, the supported-keyword coverage, the gaps, how full the page is and how many bullets were rewritten. A draft is marked drafted only when the read-back passes: every section and line present, in order, within the page budget.
 - **What is sent:** your fact texts, skills and the posting. Your email, phone and links are never sent; `setup` strips them from the CV text in code before the model sees it, and fills them in itself.
 - Default models: Claude Haiku 5.5 / Sonnet 5.5, or Gemini 3.5 Flash-Lite / 3.6 Flash. Change them under `llm.models`. Prices are list prices at the time of writing; override them under `llm.prices`.
 
-Measured on 4 real postings: about $0.006 per scored job and $0.008 per draft on Gemini.
+Measured on real postings: about $0.003-0.006 per scored job and $0.02-0.045 per draft on Gemini.
 
 ### How discovery stays fast
 

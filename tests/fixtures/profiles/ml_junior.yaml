@@ -1,0 +1,139 @@
+# Fictional profile for tests and draft-quality checks. Not a real person; companies are
+# Microsoft sample names.
+identity:
+  name: Neha Verma
+  headline: Machine Learning Engineer
+  email: neha.verma@example.com
+  phone: "+91 90000 00000"
+  location: Bengaluru, India
+  links:
+    linkedin: https://linkedin.com/in/neha-verma-example
+    github: https://github.com/neha-verma-example
+    portfolio: ""
+  work_authorization: Indian citizen
+
+summary: Machine learning engineer building LLM, retrieval and evaluation systems in Python.
+
+experience:
+  - id: exp1
+    company: Northwind AI
+    title: Machine Learning Engineer Intern
+    start: 2025-07
+    end: present
+    location: Bengaluru, India
+    facts:
+      - id: exp1.f1
+        text: Built a retrieval-augmented generation (RAG) assistant over 12,000 support articles with LangChain and FAISS, answering 68% of tickets without escalation
+        skills: [RAG, LangChain, FAISS, Python]
+      - id: exp1.f2
+        text: Designed an evaluation harness of 300 labeled questions with Ragas faithfulness and answer-relevance metrics, run on every prompt change in CI
+        skills: [Ragas, LLM evaluation, CI/CD]
+      - id: exp1.f3
+        text: Cut LLM inference cost by 45% by routing simple queries to a smaller model and caching repeated answers in Redis
+        skills: [LLM, Redis]
+      - id: exp1.f4
+        text: Fine-tuned a DistilBERT intent classifier with PyTorch and Hugging Face Transformers, raising routing accuracy from 81% to 92%
+        skills: [PyTorch, Hugging Face Transformers, NLP, fine-tuning]
+      - id: exp1.f5
+        text: Served models behind a FastAPI service in Docker on GCP Cloud Run, handling 40 requests per second at p95 latency under 800 ms
+        skills: [FastAPI, Docker, GCP]
+      - id: exp1.f6
+        text: Added guardrails that block answers citing no retrieved source, reducing unsupported answers in review from 9% to 2%
+        skills: [guardrails]
+  - id: exp2
+    company: Fabrikam Retail
+    title: Data Science Intern
+    start: 2024-12
+    end: 2025-05
+    location: Gurugram, India
+    facts:
+      - id: exp2.f1
+        text: Built an XGBoost demand-forecasting model for 1,500 products that lowered weekly forecast error (MAPE) from 24% to 17%
+        skills: [XGBoost, Python, scikit-learn]
+      - id: exp2.f2
+        text: Wrote SQL and dbt models in BigQuery that feed a daily inventory dashboard used by 30 store managers
+        skills: [SQL, dbt, BigQuery]
+      - id: exp2.f3
+        text: Automated feature pipelines with Pandas and Airflow, replacing a manual weekly spreadsheet process
+        skills: [Pandas, Airflow]
+
+projects:
+  - id: proj1
+    name: DocQA - PDF question answering
+    url: https://github.com/neha-verma-example/docqa
+    skills: [Python, LangChain, ChromaDB, Streamlit]
+    facts:
+      - id: proj1.f1
+        text: Built a PDF question-answering app with LangChain, ChromaDB and Streamlit that cites page numbers for every answer
+        skills: [LangChain, ChromaDB, Streamlit]
+      - id: proj1.f2
+        text: Compared 3 chunking strategies on 50 test questions; semantic chunking raised answer accuracy from 62% to 78%
+        skills: [RAG]
+  - id: proj2
+    name: Voice agent for appointment booking
+    url: ""
+    skills: [Python, WebSockets, Whisper]
+    facts:
+      - id: proj2.f1
+        text: Built a real-time voice agent with Whisper speech-to-text and WebSockets that books appointments end to end
+        skills: [Whisper, WebSockets]
+  - id: proj3
+    name: Image classifier for crop disease
+    url: ""
+    skills: [PyTorch, computer vision]
+    facts:
+      - id: proj3.f1
+        text: Trained a ResNet-50 crop-disease classifier with PyTorch on 8,000 field images, reaching 94% validation accuracy
+        skills: [PyTorch, computer vision]
+
+achievements:
+  - id: ach.f1
+    text: Finalist, national AI hackathon 2024 (top 20 of 600 teams)
+  - id: ach.f2
+    text: Kaggle Notebooks Expert
+
+skills:
+  - {name: Python, category: Languages}
+  - {name: SQL, category: Languages}
+  - {name: JavaScript, category: Languages}
+  - {name: LLM, category: LLM & GenAI}
+  - {name: RAG, category: LLM & GenAI}
+  - {name: LangChain, category: LLM & GenAI}
+  - {name: Ragas, category: LLM & GenAI}
+  - {name: LLM evaluation, category: LLM & GenAI}
+  - {name: guardrails, category: LLM & GenAI}
+  - {name: prompt engineering, category: LLM & GenAI}
+  - {name: PyTorch, category: ML & Deep Learning}
+  - {name: Hugging Face Transformers, category: ML & Deep Learning}
+  - {name: scikit-learn, category: ML & Deep Learning}
+  - {name: XGBoost, category: ML & Deep Learning}
+  - {name: NLP, category: ML & Deep Learning}
+  - {name: computer vision, category: ML & Deep Learning}
+  - {name: fine-tuning, category: ML & Deep Learning}
+  - {name: FAISS, category: Data & Retrieval}
+  - {name: ChromaDB, category: Data & Retrieval}
+  - {name: BigQuery, category: Data & Retrieval}
+  - {name: dbt, category: Data & Retrieval}
+  - {name: Pandas, category: Data & Retrieval}
+  - {name: Airflow, category: Data & Retrieval}
+  - {name: Redis, category: Data & Retrieval}
+  - {name: FastAPI, category: Backend & Cloud}
+  - {name: Docker, category: Backend & Cloud}
+  - {name: GCP, category: Backend & Cloud}
+  - {name: CI/CD, category: Backend & Cloud}
+  - {name: Streamlit, category: Backend & Cloud}
+  - {name: WebSockets, category: Backend & Cloud}
+  - {name: Git, category: Backend & Cloud}
+
+education:
+  - school: City Engineering College, Bengaluru
+    degree: B.E., Computer Science and Engineering
+    year: "2026"
+
+preferences:
+  title_include: [machine learning, ml engineer, ai engineer, data scientist, research engineer]
+  title_exclude: [senior, staff, principal, lead, manager, director]
+  locations: [Bengaluru, Gurugram]
+  home_country: IN
+  remote_regions: [IN]
+  seniority_max: junior
