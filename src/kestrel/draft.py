@@ -158,7 +158,7 @@ def select_facts(profile: Profile, score: dict, pages: int = 1, keywords: list[s
         if used >= budget:
             break
         is_role = bid.startswith("exp")
-        cap = 6 if is_role else 3
+        cap = (8 if len(profile.experience) == 1 else 6) if is_role else 3  # one role: it carries the page
         if fid in chosen.get(bid, []) or len(chosen.get(bid, [])) >= cap:
             continue
         if not is_role and value <= 0 and not few_roles:
@@ -393,8 +393,9 @@ def skills_section(profile: Profile, keywords: list[str], supported: list[str], 
     for k in supported:
         if _category_of(k) or k.lower() in {n.lower() for n in profile.skill_names()}:
             add(k)
-    for n in profile.skill_names():  # tags on facts and projects
-        add(n)
+    for n in profile.skill_names():  # tags on facts and projects: only real, recognisable skills
+        if _category_of(n):
+            add(n)
     want = {canonical(k).lower() for k in keywords}
     key_of = {shown: key for _, shown, key in entries}
     groups: dict[str, list[str]] = {}
@@ -677,7 +678,12 @@ def _drop_one(checked: list[Checked], rank: dict[str, int]) -> bool:
 
 
 def make_draft(gw: Gateway, db, job: dict, score: dict, profile: Profile, drafts_dir: Path,
-               pages: int | None = None) -> dict:
+               pages: int | None = None, rewrite: Rewrite | None = None, author: str = "",
+               packet_only: bool = False) -> dict:
+    """Draft, verify, render and save. Agent mode: `packet_only` returns the rewrite task for an
+    agent (Claude Code, Codex...) to answer; `rewrite` is that answer, used instead of calling the
+    strong model. Verification is unchanged and the judge is still the configured model, never
+    the agent that wrote the text."""
     from kestrel.score import experience_years
 
     pages = page_budget(experience_years(profile), pages)
@@ -717,7 +723,13 @@ def make_draft(gw: Gateway, db, job: dict, score: dict, profile: Profile, drafts
                        keywords=", ".join(display(k, profile.skill_names()) for k in supported) or "(none)",
                        headline=me.headline or (profile.experience[0].title if profile.experience else ""),
                        skills=", ".join(profile.skill_names()), max_tokens=6000)
-    rewrite = gw.run(packet, Rewrite)
+    if packet_only:
+        return {"packet": packet.to_dict()}
+    if rewrite is None:
+        rewrite = gw.run(packet, Rewrite)
+        author = gw.model_for(packet)
+    else:
+        author = f"agent:{author or 'unknown'}"
     lexicon = TECH_LEXICON | {s.lower() for s in profile.skill_names()} | {k.lower() for k in keywords}
     checked = verify(rewrite, profile, chosen, lexicon, gw, job["id"])
     for f in profile.achievements[:3]:  # kept verbatim
@@ -758,7 +770,7 @@ def make_draft(gw: Gateway, db, job: dict, score: dict, profile: Profile, drafts
         "fallback": len(fallbacks),
         "selected": chosen,
         "dropped_facts": [f for f in facts if all(f not in c.fact_ids for c in checked)],
-        "model": gw.model_for(packet), "prompt_version": packet.prompt_version,
+        "model": author, "prompt_version": packet.prompt_version,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     content = json.dumps({"typst": source, "bullets": report["bullets"]}, sort_keys=True, ensure_ascii=False)

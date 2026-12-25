@@ -283,9 +283,13 @@ def why(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`.")):
 def draft(
     ref: str = typer.Argument(..., help="Job # from `kestrel jobs` (must be scored)."),
     pages: int = typer.Option(None, help="Page budget (default: 1 under 8 years of experience, else 2)."),
+    packet: bool = typer.Option(False, help="Print the rewrite task (prompt and schema) for an agent, then stop."),
+    rewrite: Path = typer.Option(None, help="Use this rewrite JSON (written by an agent from --packet) instead of "
+                                            "calling the strong model. It is still verified by the judge model."),
+    agent: str = typer.Option("agent", help="Who wrote --rewrite, recorded in the report (e.g. claude-code)."),
 ):
     """Write a tailored resume PDF. Every bullet is verified against your facts or replaced by them."""
-    from kestrel.draft import make_draft
+    from kestrel.draft import Rewrite, make_draft
     from kestrel.llm import LLMError
 
     ws, store = _open()
@@ -297,9 +301,15 @@ def draft(
     gw = _gateway(ws, store)
     try:
         with console.status("Drafting and verifying...") if console.is_terminal else _null():
-            report = make_draft(gw, store.db, dict(job), data, profile, ws.data_dir / "drafts", pages)
+            given = Rewrite.model_validate_json(rewrite.read_text(encoding="utf-8")) if rewrite else None
+            report = make_draft(gw, store.db, dict(job), data, profile, ws.data_dir / "drafts", pages,
+                                rewrite=given, author=agent, packet_only=packet)
     except LLMError as exc:
         _llm_fail(exc)
+    if packet:
+        print(json.dumps(report["packet"], indent=2, ensure_ascii=False))
+        store.close()
+        return
     for b in report["bullets"]:
         if b["status"] == "fallback":
             console.print(f"[yellow]fallback[/yellow] {b['text'][:80]}", highlight=False)

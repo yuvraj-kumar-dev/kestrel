@@ -286,3 +286,21 @@ def test_a_word_from_the_fact_is_not_filler(neha):
     fact = neha.facts()["exp1.f1"]
     assert _common_checks("Raised utilization of the cache", "utilization rose", [fact], 220) == []
     assert "filler" in _common_checks("Utilized a cache", "a cache", [fact], 220)[0]
+
+
+def test_agent_mode_uses_the_given_rewrite_and_still_judges_it(neha, tmp_path):
+    gw = _gw(judge="partial")  # the judge model, not the agent, decides
+    packet = make_draft(gw, gw.db, JOB, SCORE, neha, tmp_path, packet_only=True)["packet"]
+    assert packet["prompt_name"] == "draft_rewrite" and "<blocks>" in packet["user"]
+    given = Rewrite(bullets=[Bullet(block_id="exp1", fact_ids=["exp1.f3"], text="Cut LLM inference cost by 45% by "
+                                    "routing simple queries to a smaller model and caching repeated answers in Redis")])
+    report = make_draft(gw, gw.db, JOB, SCORE, neha, tmp_path, rewrite=given, author="claude-code")
+    assert report["model"] == "agent:claude-code"
+    b = next(b for b in report["bullets"] if b["facts"] == ["exp1.f3"])
+    assert b["status"] == "fallback" and "judge: partial" in " ".join(b["problems"])
+
+
+def test_internal_fact_tags_do_not_become_skills(neha):
+    neha.experience[0].facts[0].skills.append("monetization")
+    flat = [s for _, names in skills_section(neha, [], []) for s in names]
+    assert "monetization" not in flat and "LangChain" in flat
