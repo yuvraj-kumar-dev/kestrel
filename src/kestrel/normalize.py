@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from functools import lru_cache
 
 _COMPANY_SUFFIX = re.compile(
     r"[,.]?\s+\b(inc|incorporated|llc|l\.l\.c|ltd|limited|gmbh|corp|corporation|co|company|plc|pbc|"
@@ -51,6 +52,9 @@ _MODE_WORDS = re.compile(r"^\s*(remote|hybrid|on-?site|in-?office|flexible|wfh|f
                          r"(\s*[-,/]\s*.*)?$", re.I)
 
 
+_TITLE_ABBREV_RE = [(re.compile(p), r) for p, r in _TITLE_ABBREV]
+
+
 def _drop_bracket(inner: str) -> bool:
     """Brackets often carry role identity ("(French-speaking)", "(Enterprise)"): drop only
     locations, work modes and req codes."""
@@ -62,14 +66,15 @@ def _drop_bracket(inner: str) -> bool:
     return bool(info.cities or info.countries or info.remote_regions) and not info.unresolved
 
 
+@lru_cache(maxsize=16384)
 def normalize_title(title: str) -> str:
     s = re.sub(r"\(([^)]*)\)|\[([^\]]*)\]",
                lambda m: " " if _drop_bracket(m.group(1) or m.group(2) or "") else f" {m.group(1) or m.group(2)} ",
                title or "")
     s = _REQ_CODE.sub(" ", s)
     s = s.lower()
-    for pat, rep in _TITLE_ABBREV:
-        s = re.sub(pat, rep, s)
+    for pat, rep in _TITLE_ABBREV_RE:
+        s = pat.sub(rep, s)
     s = re.sub(r"[^a-z0-9]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 

@@ -60,21 +60,27 @@ def _days(start: datetime | None, end: datetime) -> int | None:
     return max(0, (end - start).days)
 
 
-def compute(job: dict, jd_changes: int = 0, board: dict | None = None, now: datetime | None = None) -> Signals:
-    """job: a jobs row as a dict. board: its board_health row (job_count, peak_job_count) plus
-    median_days, the median days listed of the board's open jobs."""
+def days_listed(job: dict, now: datetime | None = None) -> tuple[int | None, str]:
+    """(days, "posted_at" | "first_seen"): the trusted posted date if older than first sight."""
     now = now or datetime.now(UTC)
     end = (parse_datetime(job.get("closed_at")) or now) if not job.get("is_open", 1) else now
-    s = Signals(reopened_count=job.get("reopened_count") or 0, repost_count=job.get("repost_count") or 0,
-                jd_changes=jd_changes)
-
     seen = _days(parse_datetime(job.get("first_seen")), end)
     posted = (_days(parse_datetime(job.get("posted_at")), end)
               if job.get("posted_at_source") in TRUSTED_POSTED_FIELDS else None)
     if posted is not None and (seen is None or posted >= seen):
-        s.days_listed, s.days_listed_from = posted, "posted_at"
-    elif seen is not None:
-        s.days_listed, s.days_listed_from = seen, "first_seen"
+        return posted, "posted_at"
+    if seen is not None:
+        return seen, "first_seen"
+    return None, ""
+
+
+def compute(job: dict, jd_changes: int = 0, board: dict | None = None, now: datetime | None = None) -> Signals:
+    """job: a jobs row as a dict. board: its board_health row (job_count, peak_job_count) plus
+    median_days, the median days listed of the board's open jobs."""
+    now = now or datetime.now(UTC)
+    s = Signals(reopened_count=job.get("reopened_count") or 0, repost_count=job.get("repost_count") or 0,
+                jd_changes=jd_changes)
+    s.days_listed, s.days_listed_from = days_listed(job, now)
 
     if board and board.get("job_count") is not None and (board.get("peak_job_count") or 0) >= MIN_PEAK_FOR_SHRINK:
         s.board_size_change = round(board["job_count"] / board["peak_job_count"] - 1, 2)

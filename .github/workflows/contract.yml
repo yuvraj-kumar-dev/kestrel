@@ -1,0 +1,18 @@
+name: Live contract
+# Fetches one real board per ATS and checks the fields kestrel reads (STAGE1_REVIEW D5).
+# Nightly and on demand only: a third-party outage must not fail ordinary pushes.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest -q tests/test_live_contract.py
+        env:
+          KESTREL_LIVE: "1"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 
 from kestrel.enrich import Enrichment, enrich
 from kestrel.enrich.geo import CITY_ALIASES, COUNTRIES, expand, resolve_place
@@ -11,8 +12,13 @@ from kestrel.models import SENIORITY_RANK, FilterResult, JobPosting, Preferences
 from kestrel.normalize import company_matches, normalize_company, normalize_title
 
 
+@lru_cache(maxsize=4096)
+def _term_re(term: str) -> re.Pattern:
+    return re.compile(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])")
+
+
 def _has_term(text: str, term: str) -> bool:
-    return re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", text.lower()) is not None
+    return _term_re(term).search(text.lower()) is not None
 
 
 def _title_has(title: str, term: str) -> bool:
@@ -137,7 +143,11 @@ def _seniority_reason(e: Enrichment, prefs: Preferences) -> str | None:
     return None
 
 
-def apply_filters(job: JobPosting, prefs: Preferences, now: datetime | None = None) -> FilterResult:
+def apply_filters(job: JobPosting, prefs: Preferences, now: datetime | None = None,
+                  cheap_only: bool = False) -> FilterResult:
+    """All hard filters. cheap_only runs just the ones that need no description (company,
+    title, location, age, seniority): discovery uses them to decide which jobs are worth
+    rendering, storing and hydrating in full."""
     now = now or datetime.now(UTC)
     e = job.enrichment or enrich(job)
     reasons: list[str] = []
@@ -159,6 +169,11 @@ def apply_filters(job: JobPosting, prefs: Preferences, now: datetime | None = No
         if job.posted_at < now - timedelta(days=prefs.max_age_days):
             reasons.append(f"posted more than {prefs.max_age_days} days ago")
 
+    if why := _seniority_reason(e, prefs):  # from the title
+        reasons.append(why)
+    if cheap_only:
+        return FilterResult(passed=not reasons, reasons=reasons)
+
     hit = next((p for p in prefs.description_exclude if p.lower() in job.description.lower()), None)
     if hit:
         reasons.append(f"description contains '{hit}'")
@@ -169,8 +184,6 @@ def apply_filters(job: JobPosting, prefs: Preferences, now: datetime | None = No
         reasons.append("posting says it cannot sponsor visas")
     if prefs.exclude_clearance and e.clearance.status == "required":
         reasons.append(f"requires {'US citizenship' if e.clearance.kind == 'citizenship' else 'a security clearance'}")
-    if why := _seniority_reason(e, prefs):
-        reasons.append(why)
 
     return FilterResult(passed=not reasons, reasons=reasons)
 

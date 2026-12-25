@@ -46,7 +46,7 @@ def test_store_upsert_dedupe_and_close(tmp_path):
     store = Store(tmp_path / "t.db")
     a = job()
     same_job_other_source = job(source="lever", external_id="zz")
-    assert store.upsert([a, same_job_other_source]) == {"new": 1, "updated": 0, "duplicate": 1}
+    assert store.upsert([a, same_job_other_source]) == {"new": 1, "updated": 0, "duplicate": 1, "unchanged": 0}
     assert store.upsert([a])["updated"] == 1
 
     dup = store.get("lever:acme:zz")
@@ -96,7 +96,7 @@ def test_new_listing_matching_closed_job_is_repost(tmp_path):
     store = Store(tmp_path / "t.db")
     store.upsert([job()])
     store.close_missing("greenhouse", "acme", set())
-    assert store.upsert([job(external_id="2")]) == {"new": 1, "updated": 0, "duplicate": 0}
+    assert store.upsert([job(external_id="2")]) == {"new": 1, "updated": 0, "duplicate": 0, "unchanged": 0}
     row = store.get("greenhouse:acme:2")
     assert row["repost_of"] == "greenhouse:acme:1" and row["repost_count"] == 1
     assert row["stage"] == Stage.DISCOVERED and row["duplicate_of"] is None

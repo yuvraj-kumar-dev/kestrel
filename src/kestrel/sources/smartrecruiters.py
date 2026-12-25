@@ -11,6 +11,8 @@ Terms: public career-site API used by companies' own career pages.
 
 from __future__ import annotations
 
+import httpx
+
 from kestrel.models import ApplyMethod, JobPosting
 from kestrel.sanitize import Sanitized, sanitize_html
 from kestrel.sources.base import BoardFetch, Source, prettify_slug
@@ -29,7 +31,9 @@ class SmartRecruitersSource(Source):
     def board_url(self, slug: str) -> str:
         return f"{API}/{slug}/postings?limit={PAGE}&offset=0"
 
-    def fetch_board(self, client, slug: str, max_jobs: int | None = None) -> BoardFetch:
+    def fetch_board(self, client, slug: str, max_jobs: int | None = None, validators: dict | None = None,
+                    lazy: bool = False) -> BoardFetch:
+        # Paged: a 304 on page one says nothing about later pages, so no conditional fetch.
         cap = max_jobs or self.max_jobs
         items, offset, complete = [], 0, True
         while True:
@@ -51,8 +55,11 @@ class SmartRecruitersSource(Source):
         resp.raise_for_status()
         return int(resp.json().get("totalFound") or 0)
 
-    def parse(self, slug: str, payload) -> list[JobPosting]:
-        return [self._posting(slug, j) for j in payload.get("content") or []]
+    def parse(self, slug: str, payload, lazy: bool = False) -> list[JobPosting]:
+        jobs = [self._posting(slug, j) for j in payload.get("content") or []]  # no description in the list
+        for job in jobs:
+            job.change_key = self.change_key(job.raw)
+        return jobs
 
     def _posting(self, slug: str, j: dict, description: Sanitized | None = None) -> JobPosting:
         loc = j.get("location") or {}
@@ -79,6 +86,15 @@ class SmartRecruitersSource(Source):
             posted_at_source="releasedDate",
             raw=j,
         )
+
+    def hydrate_many(self, client, jobs: list[JobPosting]) -> list[JobPosting]:
+        out = []
+        for j in jobs:
+            try:
+                out.append(self.hydrate(client, j))
+            except httpx.HTTPError:
+                continue
+        return out
 
     def hydrate(self, client, job: JobPosting) -> JobPosting:
         resp = client.get(f"{API}/{job.company_slug}/postings/{job.external_id}")

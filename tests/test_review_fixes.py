@@ -151,15 +151,15 @@ def test_b7_capped_crawl_is_incomplete(fixture):
 def test_b7_pipeline_skips_close_for_incomplete(tmp_path, monkeypatch):
     from kestrel import pipeline
     from kestrel.config import init_workspace, load_workspace
-    from kestrel.sources import FetchReport
+    from kestrel.sources import BoardFetch, BoardResult
 
     init_workspace(tmp_path)
     ws = load_workspace(tmp_path)
     store = Store(ws.db_path)
     live = job(source="smartrecruiters", company_slug="BoschGroup", external_id="past-the-cap")
     store.upsert([live])
-    monkeypatch.setattr(pipeline, "fetch_watchlist", lambda refs, **kw: FetchReport(
-        jobs=[], per_board={"smartrecruiters:BoschGroup": 2000}, incomplete={"smartrecruiters:BoschGroup"}))
+    monkeypatch.setattr(pipeline, "iter_watchlist", lambda refs, client, **kw: iter(
+        [BoardResult("smartrecruiters:BoschGroup", BoardFetch([], complete=False))]))
     res = pipeline.discover(ws, store, ["smartrecruiters:BoschGroup"])
     assert res.closed == 0 and store.get(live.id)["is_open"] == 1
     store.close()

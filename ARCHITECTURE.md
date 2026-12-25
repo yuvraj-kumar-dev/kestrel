@@ -91,6 +91,10 @@ Once the Indeed source is built, measure the split between the two types on real
   - **Search:** Indeed MCP, Adzuna, JSearch, Remotive, and similar.
 - When a search hit's apply URL points at a supported ATS, it is **resolved to its canonical ATS posting**. That makes it applicable by us.
 - Normalize into one `JobPosting` schema. Dedupe on a hash of (company, title, location) plus the canonical URL.
+- **Incremental** (STAGE1_REVIEW §7a):
+  - Boards are fetched conditionally (ETag → 304). Each job has a change key, so unchanged jobs are only touched.
+  - Descriptions are rendered lazily: a job failing the cheap filters is stored as a light row and hydrated only if it is shortlisted later.
+  - Each board is written in its own transaction as it arrives (WAL mode, so readers are never blocked).
 
 ### 4.3 Filter (deterministic, no LLM, cheap)
 Hard rules from preferences: location and remote, visa, posted within N days, blocklist, already applied, seniority keywords. This cuts LLM cost by about 70–90%.
@@ -194,7 +198,7 @@ data/          (gitignored) profile/, drafts/, evidence/, kestrel.db
 |---|---|---|
 | **1. Core + discovery** ✅ | Models, SQLite, Greenhouse, Lever, and Ashby sources, filters, CLI | Returns 200+ normalized jobs from a 20-company watchlist |
 | **1.5 Harden** ✅ | See [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md) Part 4. P0 done: migrations and event history, liveness, reposts, strict preferences, profile validation, deterministic eligibility parsing, role dedupe, sanitizer, HTTP retries and board health | P0 ✅. 1.5-11 company resolver ✅, 1.5-12 SmartRecruiters/Recruitee/Workable/Personio ✅, 1.5-13 apply-URL resolver ✅, CI green on Windows and Linux ✅ (exit criteria met). P1: 1.5-14 ghost-job signals ✅, 1.5-15 doctor and export ✅. P2: 1.5-16 schedule and digest ✅, 1.5-17 company cooldown ✅. **Stage 1.5 complete** |
-| **1.6 Patch** (in progress) | [docs/STAGE1_REVIEW.md](docs/STAGE1_REVIEW.md) §6 and §7a: eligibility bugs B1-B12, legitimacy calibration (D1), no age cut by default (D3), discovery performance (PF1-PF5) | B1-B12, D1, D3 ✅ (13.5% medium/low legitimacy on the 15-board check). Performance next |
+| **1.6 Patch** ✅ | [docs/STAGE1_REVIEW.md](docs/STAGE1_REVIEW.md) §6 and §7a: eligibility bugs B1-B12, legitimacy calibration (D1), no age cut by default (D3), discovery performance (PF1-PF5), nightly live contract tests (D5) | B1-B12, D1, D3 ✅ (13.5% medium/low legitimacy on the 15-board check). PF1-PF5 ✅: first run 30 s (was 78), DB 9.6 MB (was 108), unchanged run ~3 s in-process, the same decisions as a full re-fetch (0 stage or link differences on 4,574 jobs). D5 ✅ |
 | **2. Score + draft** | Redesigned in STAGE2_READINESS.md Part 5: evidence-matrix scoring with a deterministic aggregate, fail-closed verifier, onboarding from a CV, evals | See Part 5 exit criteria |
 | **3. Review + apply** | Review UI, approval hashing, Greenhouse submitter in dry-run, then assisted | 5 real applications submitted end to end |
 | **4. MCP + agents** | MCP server, skills for Claude Code and Codex | Claude Code runs the full loop, with approval in the UI |

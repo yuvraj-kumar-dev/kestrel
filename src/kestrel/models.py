@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
 from kestrel.enrich import Enrichment
 from kestrel.normalize import fingerprint
@@ -61,6 +61,27 @@ class JobPosting(BaseModel):
     raw: dict = Field(default_factory=dict, exclude=True)
     enrichment: Enrichment | None = None
     injection_flags: list[str] = Field(default_factory=list)  # hidden text removed, instruction-shaped lines
+    # Sanitizing is the costly part of parsing. Adapters attach the work here and the pipeline
+    # runs it only for jobs it keeps (PF2): render() -> Sanitized(text, flags).
+    _render: object = PrivateAttr(default=None)
+    # The source's fingerprint of this item (Source.change_key): unchanged means skip (PF2).
+    change_key: str = Field(default="", exclude=True)
+
+    def defer(self, render) -> JobPosting:
+        self._render = render
+        return self
+
+    @property
+    def pending(self) -> bool:
+        """True while the description has not been rendered yet."""
+        return self._render is not None
+
+    def materialize(self) -> JobPosting:
+        if self._render is not None:
+            clean = self._render()
+            self.description, self.injection_flags = clean.text, list(clean.flags)
+            self._render = None
+        return self
 
     @property
     def id(self) -> str:

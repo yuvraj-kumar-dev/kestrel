@@ -187,6 +187,19 @@ def _v10_signals(db: sqlite3.Connection):
     """)
 
 
+def _v11_incremental(db: sqlite3.Connection):
+    """Incremental discovery (STAGE1_REVIEW §7a): per-job change keys, light rows, board validators."""
+    _script(db, """
+    ALTER TABLE jobs ADD COLUMN raw_hash TEXT;
+    ALTER TABLE jobs ADD COLUMN hydrated INTEGER NOT NULL DEFAULT 1;
+    UPDATE jobs SET hydrated = (coalesce(description, '') != '');
+    ALTER TABLE board_health ADD COLUMN etag TEXT;
+    ALTER TABLE board_health ADD COLUMN last_modified TEXT;
+    ALTER TABLE board_health ADD COLUMN last_changed TEXT;
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -198,6 +211,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v8_board_health,
     _v9_company_resolver,
     _v10_signals,
+    _v11_incremental,
 ]
 
 LATEST = len(MIGRATIONS)

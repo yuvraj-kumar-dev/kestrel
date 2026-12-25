@@ -111,11 +111,12 @@ def test_discover_records_health(tmp_path, monkeypatch):
     init_workspace(tmp_path)
     ws = load_workspace(tmp_path)
 
-    def fake_fetch(refs, **kw):
-        from kestrel.sources import FetchReport
-        return FetchReport(jobs=[], per_board={"greenhouse:ok": 0}, errors={"lever:gone": "board not found"})
+    def fake_iter(refs, client, **kw):
+        from kestrel.sources import BoardFetch, BoardResult
+        yield BoardResult("greenhouse:ok", BoardFetch([]))
+        yield BoardResult("lever:gone", error="board not found")
 
-    monkeypatch.setattr(pipeline, "fetch_watchlist", fake_fetch)
+    monkeypatch.setattr(pipeline, "iter_watchlist", fake_iter)
     store = Store(ws.db_path)
     pipeline.discover(ws, store, ["greenhouse:ok", "lever:gone"])
     status = {h["slug"]: h["status"] for h in store.board_health()}

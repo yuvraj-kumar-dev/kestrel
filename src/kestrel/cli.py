@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import json
@@ -16,8 +17,7 @@ from rich import box as box_mod
 from rich.console import Console
 from rich.table import Table
 
-from kestrel import export as export_mod
-from kestrel import notify, pipeline, schedule
+from kestrel import pipeline
 from kestrel.config import NotInitialized, ProfileError, Workspace, init_workspace, load_workspace
 from kestrel.http import RetryingClient
 from kestrel.models import Stage
@@ -41,7 +41,17 @@ profile_app = typer.Typer(help="Work with the master profile.", no_args_is_help=
 app.add_typer(profile_app, name="profile")
 schedule_app = typer.Typer(help="Run discovery on a schedule (Task Scheduler or cron).", no_args_is_help=True)
 app.add_typer(schedule_app, name="schedule")
+# Redirected output (a log file, the scheduled task) is often cp1252 on Windows: a character it
+# cannot encode must not crash the run, so replace it instead.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure") and (_stream.encoding or "").lower().replace("-", "") != "utf8":
+        _stream.reconfigure(errors="replace")
 console = Console()
+
+
+def _status(message: str):
+    """A spinner in a terminal; nothing when output is redirected."""
+    return console.status(message) if console.is_terminal else contextlib.nullcontext()
 
 
 def _prefs_or_exit(ws: Workspace):
@@ -140,7 +150,7 @@ def _add_to_watchlist(ws: Workspace, refs: list[str]) -> list[str]:
 def _resolve_and_add(ws: Workspace, store: Store, names: list[str], yes: bool) -> int:
     """Probe every ATS for each company; add the confirmed boards. Returns boards added."""
     added = []
-    with console.status(f"Looking up {len(names)} compan{'y' if len(names) == 1 else 'ies'} "
+    with _status(f"Looking up {len(names)} compan{'y' if len(names) == 1 else 'ies'} "
                         f"on {', '.join(SOURCES)}..."):
         results = find_companies(names)
     for name in names:
@@ -257,24 +267,31 @@ def discover(
 ):
     """Fetch jobs from the watchlist, store them, then apply hard filters."""
     ws, store = _open()
+    keep = None
     if not no_filter:
         _prefs_or_exit(ws)
-    with console.status("Fetching boards..."):
-        res = pipeline.discover(ws, store, board or None)
-    empty = {(h["source"], h["slug"]) for h in store.board_health() if h["status"] == "empty"}
-    for ref, n in sorted(res.per_board.items()):
-        src, slug = parse_board_ref(ref)
-        if (src.name, slug) in empty:
-            console.print(f"  [yellow]empty[/yellow] {ref}: 0 jobs; {EMPTY_BOARD_HINT}")
+        keep = pipeline.cheap_keep(ws, store)
+        if store.migrated_from < 11 <= store.version:
+            pipeline.compact(ws, store)
+
+    def on_board(ref, status, detail):  # printed as each board finishes (PF5)
+        if status == "fail":
+            console.print(f"  [red]fail[/red]      {ref}: {detail}")
+        elif status == "empty":
+            console.print(f"  [yellow]empty[/yellow]     {ref}: 0 jobs; {EMPTY_BOARD_HINT}")
+        elif status == "unchanged":
+            console.print(f"  [dim]unchanged[/dim] {ref}: {detail} jobs")
         else:
-            console.print(f"  [green]ok[/green]   {ref}: {n} jobs")
-    for ref, err in res.errors.items():
-        console.print(f"  [red]fail[/red] {ref}: {err}")
-    console.print(f"\nnew {res.new}, updated {res.updated}, duplicates {res.duplicate}, closed {res.closed}")
+            console.print(f"  [green]ok[/green]        {ref}: {detail} jobs")
+
+    res = pipeline.discover(ws, store, board or None, keep=keep, on_board=on_board)
+    boards = f"; {len(res.not_modified)} board(s) unchanged" if res.not_modified else ""
+    console.print(f"\nnew {res.new}, updated {res.updated}, unchanged {res.unchanged}, duplicates {res.duplicate}, "
+                  f"closed {res.closed}{boards}")
     if not no_filter:
         counts = pipeline.run_filters(ws, store)
         console.print(f"filters: {counts['shortlisted']} shortlisted, {counts['filtered_out']} filtered out")
-        with console.status("Fetching descriptions for shortlisted jobs..."):
+        with _status("Fetching descriptions for shortlisted jobs..."):
             hydrated = pipeline.hydrate_shortlisted(ws, store)
         if hydrated:
             left = store.stage_counts().get("shortlisted", {}).get("open", 0)
@@ -285,6 +302,7 @@ def discover(
 
 
 def _send_digest(ws: Workspace, store: Store, dry_run: bool, everything: bool) -> None:
+    from kestrel import notify
     try:
         settings = notify.settings(ws.config)
     except notify.NotifyError as exc:
@@ -326,6 +344,7 @@ def schedule_install(
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be registered; change nothing."),
 ):
     """Register `kestrel discover --digest` with Task Scheduler (Windows) or cron."""
+    from kestrel import schedule
     ws, store = _open()
     store.close()
     try:
@@ -351,6 +370,7 @@ def schedule_install(
 @schedule_app.command("remove")
 def schedule_remove():
     """Remove this workspace's scheduled task."""
+    from kestrel import schedule
     ws, store = _open()
     store.close()
     console.print("Removed." if schedule.remove(ws.root) else "No scheduled task for this workspace.")
@@ -359,6 +379,7 @@ def schedule_remove():
 @schedule_app.command("show")
 def schedule_show():
     """Show this workspace's scheduled task, if any."""
+    from kestrel import schedule
     ws, store = _open()
     store.close()
     console.print(schedule.show(ws.root) or "No scheduled task for this workspace.", markup=False)
@@ -371,6 +392,14 @@ def filter_cmd(all_: bool = typer.Option(False, "--all", help="Re-check jobs alr
     _prefs_or_exit(ws)
     counts = pipeline.run_filters(ws, store, refilter=all_)
     console.print(f"{counts['shortlisted']} shortlisted, {counts['filtered_out']} filtered out")
+    # Jobs stored without a description (they failed a cheap filter before) and now pass get one.
+    with _status("Fetching descriptions for newly shortlisted jobs..."):
+        hydrated = pipeline.hydrate_shortlisted(ws, store)
+    if hydrated:
+        left = store.stage_counts().get("shortlisted", {}).get("open", 0)
+        console.print(f"fetched {hydrated} description(s); {left} shortlisted after re-filtering")
+    if all_:
+        pipeline.compact(ws, store)
     store.close()
 
 
@@ -518,9 +547,18 @@ def resolve(urls: list[str] = typer.Argument(..., help="Job or apply links from 
 
 
 @app.command()
-def doctor():
+def doctor(fix: bool = typer.Option(False, "--fix", help="Compact the database (drop unneeded text, VACUUM).")):
     """Check config, profile, database and board health."""
     ws, store = _open()
+    if fix:
+        try:
+            out = pipeline.compact(ws, store)
+        except ProfileError:
+            out = store.compact([])
+        size = store.vacuum()
+        console.print(f"fixed: {out['light']} description(s) dropped from filtered-out jobs, {out['repacked']} raw "
+                      f"payload(s) compressed, {out['raw_dropped']} old payload(s) removed; database is "
+                      f"{size / 1e6:.1f} MB")
     problems = warnings = 0
 
     def line(ok: bool, text: str, warn: bool = False):
@@ -600,6 +638,7 @@ def export(
     out: Path = typer.Option(None, "--out", "-o", help="Output file (default: data/exports/kestrel-<date>.<ext>)."),
 ):
     """Write a tracker of your jobs as CSV or Markdown."""
+    from kestrel import export as export_mod
     if fmt not in ("csv", "md"):
         console.print("[red]--format must be csv or md[/red]")
         raise typer.Exit(2)

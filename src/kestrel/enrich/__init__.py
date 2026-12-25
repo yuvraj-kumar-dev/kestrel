@@ -6,6 +6,7 @@ fields these leave unknown; it never overrides them.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
@@ -35,6 +36,30 @@ class Enrichment(BaseModel):
     clearance: Clearance = Field(default_factory=Clearance)
     seniority: Seniority = Field(default_factory=Seniority)
     posted_at_source: str = ""
+
+
+# The raw keys enrich() reads, per source. A light row (failed the cheap filters) keeps only these,
+# so reenrich still gives the same answer while the rest of the payload is not stored (PF4).
+RAW_KEYS: dict[str, tuple[str, ...]] = {
+    "lever": ("country", "salaryRange"),
+    "smartrecruiters": ("location",),
+    "recruitee": ("country_code", "salary"),
+    "workable": ("locations",),
+    "ashby": ("address", "compensation"),
+}
+
+
+def enrich_raw(source: str, raw: dict) -> dict:
+    """The part of raw that enrichment reads."""
+    return {k: raw[k] for k in RAW_KEYS.get(source, ()) if k in (raw or {})}
+
+
+def dump_enrichment(e: Enrichment) -> str:
+    """Compact JSON: defaults left out (pydantic fills them back in), version always kept because
+    upsert compares it in SQL."""
+    d = e.model_dump(mode="json", exclude_defaults=True)
+    d["version"] = e.version
+    return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
 
 
 def _extra_countries(job: JobPosting) -> list[str]:

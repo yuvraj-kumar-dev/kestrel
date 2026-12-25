@@ -19,15 +19,14 @@ class RecruiteeSource(Source):
     def board_url(self, slug: str) -> str:
         return f"https://{slug}.recruitee.com/api/offers/"
 
-    def parse(self, slug: str, payload) -> list[JobPosting]:
+    def parse(self, slug: str, payload, lazy: bool = False) -> list[JobPosting]:
         jobs = []
         for o in payload.get("offers") or []:
             if o.get("status") not in (None, "published"):
                 continue
-            clean = sanitize_html((o.get("description") or "") + (o.get("requirements") or ""))
             remote, hybrid = bool(o.get("remote")), bool(o.get("hybrid"))
             url = o.get("careers_url") or f"https://{slug}.recruitee.com/o/{o.get('slug')}"
-            jobs.append(JobPosting(
+            jobs.append(self._emit(JobPosting(
                 source=self.name,
                 company_slug=slug,
                 external_id=str(o["id"]),
@@ -38,13 +37,11 @@ class RecruiteeSource(Source):
                 workplace_type="remote" if remote else ("hybrid" if hybrid else ("onsite" if o.get("on_site") else "")),
                 department=o.get("department") or "",
                 employment_type=o.get("employment_type_code") or "",
-                description=clean.text,
-                injection_flags=clean.flags,
                 url=url,
                 apply_url=o.get("careers_apply_url") or f"{url}/c/new",
                 apply_method=ApplyMethod.RECRUITEE_FORM,
                 posted_at=parse_datetime(o.get("published_at") or o.get("created_at")),
                 posted_at_source="published_at" if o.get("published_at") else "created_at",
                 raw=o,
-            ))
+            ), lambda o=o: sanitize_html((o.get("description") or "") + (o.get("requirements") or "")), lazy))
         return jobs

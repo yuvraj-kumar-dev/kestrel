@@ -47,8 +47,8 @@ By hand:
 | `watch list / add / remove` | Manage watched company boards (`ashby:openai=OpenAI` sets a display name). `add` probes each board once and warns when it is empty (`--no-check` to skip) |
 | `watch find / from-url / import` | Find boards from company names, careers links or a file |
 | `resolve <url...>` | Map any job link (search result, email, aggregator) to its ATS posting, apply method and stored job. Workday and Indeed links are assisted only; LinkedIn, Glassdoor and unknown sites are external (manual) |
-| `discover [-b board]` | Fetch (with retries), sanitize, parse eligibility, dedupe, track closures, filter; fetches full descriptions for shortlisted jobs on boards whose lists omit them (SmartRecruiters) |
-| `filter [--all]` | Re-run filters (`--all` after editing preferences) |
+| `discover [-b board]` | Fetch every board (conditionally, see below), sanitize, parse eligibility, dedupe, track closures, filter. Prints each board as it finishes. Fetches full descriptions only for shortlisted jobs |
+| `filter [--all]` | Re-run filters (`--all` after editing preferences; newly matching jobs get their descriptions fetched) |
 | `enrich [--force]` | Re-run eligibility parsing on stored jobs |
 | `jobs [-s stage] [-c company] [-q text] [--include-closed] [--wide]` | List jobs (`-s all` for every stage). Compact by default; `--wide` shows every column |
 | `show <#>` | Full job detail, parsed fields, legitimacy reasons and sanitizer flags |
@@ -57,7 +57,7 @@ By hand:
 | `outcome <#> rejected\|interview\|offer\|withdrawn\|ghosted` | Record what happened. A rejection starts the company cooldown |
 | `digest [--dry-run] [--all]` | Send jobs shortlisted since the last digest to the `notify.channels` in `kestrel.yaml` |
 | `schedule install [--every 6h] [--dry-run] / show / remove` | Run `discover --digest` on a schedule (Windows Task Scheduler, or cron) |
-| `doctor` | Config, profile, database integrity, data folder and disk space, board health |
+| `doctor [--fix]` | Config, profile, database integrity, data folder and disk space, board health. `--fix` compacts and vacuums the database |
 
 ### Preferences
 
@@ -74,6 +74,20 @@ How the filters decide:
 ### How dedupe works
 
 A role's fingerprint is its normalized company and title. The same role in an overlapping place is a **duplicate**. In another city, it is a **sibling** (kept and linked; set `dedupe.other_city: drop` in `kestrel.yaml` to drop it instead). A closed role that reappears under a new ID is a **repost**. A role you already submitted is flagged **already applied**.
+
+### How discovery stays fast
+
+kestrel doesn't download and re-process every job on every run:
+
+- **Conditional fetch.** Greenhouse, Lever, Ashby and Personio return an ETag. kestrel sends it back, and an unchanged board answers `304 Not Modified` with no body. Nothing is closed or rewritten for that board.
+- **Per-job change keys.** On a board that did change, jobs whose content is the same as last time only get `last_seen` updated. They are not sanitized, enriched or written again.
+- **Light rows.** A job that fails a filter needing no description (title, location, age, company) is stored without its description, and with only the raw fields enrichment reads. If it passes later, for example after `filter --all` with looser preferences, its description is fetched then.
+- **Greenhouse light list.** The Greenhouse list is fetched without descriptions. Only shortlisted jobs are fetched one by one (or the full list, when more than 25 are needed).
+- Boards are fetched in parallel and printed as each one finishes. The database uses WAL, so `kestrel jobs` works while `discover` runs.
+
+`sources.max_jobs_per_board` in `kestrel.yaml` (default 2000) caps a board's crawl. A capped crawl closes nothing, because jobs past the cap are not missing.
+
+On a 15-company watchlist (4,500 jobs) the first run takes about 30 s and the database is under 10 MB. A run where nothing changed is a few seconds, mostly Python start-up. When boards change, the time is set by the slowest ATS server; kestrel's own processing is about 2 s.
 
 ### Notifications and scheduling
 
@@ -111,3 +125,5 @@ Personal data (`data/`, `kestrel.yaml`) is gitignored.
 ```bash
 uv run pytest
 ```
+
+`tests/test_live_contract.py` fetches one real board per ATS and checks the fields kestrel reads. It is skipped unless `KESTREL_LIVE=1`, and runs nightly in CI (`.github/workflows/contract.yml`), never on push.

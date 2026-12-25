@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from kestrel.enrich import ENRICH_VERSION, Enrichment, enrich
+from kestrel.enrich import ENRICH_VERSION, Enrichment, dump_enrichment, enrich, enrich_raw
 from kestrel.enrich.geo import expand
 from kestrel.migrations import jd_hash, migrate
 from kestrel.models import JobPosting, Stage
@@ -44,10 +45,10 @@ def _content(job: JobPosting) -> dict:
         # normalize to UTC so string ordering in SQL is chronological
         "posted_at": job.posted_at.astimezone(UTC).isoformat() if job.posted_at else None,
         "fingerprint": job.fingerprint,
-        "raw": json.dumps(job.raw, ensure_ascii=False),
+        "raw": pack_raw(job.raw),
         "jd_hash": jd_hash(job.description),
         "posted_at_source": job.posted_at_source,
-        "enrich_json": e.model_dump_json(),
+        "enrich_json": dump_enrichment(e),
         "injection_flags": json.dumps(job.injection_flags, ensure_ascii=False),
     }
 
@@ -78,8 +79,12 @@ class Store:
         'link' (keep it, sibling_of points at the first) or 'drop' (treat as duplicate)."""
         self.other_city = other_city
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, timeout=5)
         self.db.row_factory = sqlite3.Row
+        # WAL: `kestrel jobs` can read while discover writes (PF5).
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("PRAGMA busy_timeout=5000")
         self.migrated_from, self.version = migrate(self.db)
         if self.migrated_from < 6 <= self.version:
             # Fingerprints changed in v6: re-link rows stored before it. Linking compares
@@ -113,27 +118,67 @@ class Store:
 
     # ---- writes -------------------------------------------------------------
 
-    def upsert(self, jobs: list[JobPosting]) -> dict[str, int]:
-        """Insert new jobs, refresh existing ones. Returns counts of new/updated/duplicate."""
-        counts = {"new": 0, "updated": 0, "duplicate": 0}
+    def upsert(self, jobs: list[JobPosting], keep=None, force: bool = False) -> dict[str, int]:
+        """Insert new jobs, refresh changed ones, and touch unchanged ones. One transaction.
+
+        Unchanged (same change key and enrichment version as the stored row): only last_seen
+        moves, in one batched UPDATE (PF2). force writes every job (hydration). A job with a
+        pending description is rendered only if keep(job) is true (it passed the cheap filters);
+        otherwise it is stored as a light row without one, and hydrated if it ever passes.
+        Returns counts of new/updated/duplicate/unchanged."""
+        counts = {"new": 0, "updated": 0, "duplicate": 0, "unchanged": 0}
         now = _now()
+        known = self._known([j.id for j in jobs])
+        touch = []
         with self.db:
             for job in jobs:
+                k = known.get(job.id)
+                if (not force and k and k["is_open"] and job.change_key and k["raw_hash"] == job.change_key
+                        and k["ev"] == ENRICH_VERSION):
+                    touch.append(job.id)
+                    continue
+                if job.pending:
+                    if keep is None or keep(job):
+                        job.materialize()
+                        job.enrichment = None  # recompute with the description
+                    else:
+                        job.defer(None)
+                        job.raw = enrich_raw(job.source, job.raw)
                 data = _content(job)
                 existing = self.db.execute(
-                    "SELECT stage, jd_hash, description, is_open, injection_flags FROM jobs WHERE id = ?", (job.id,)
+                    "SELECT stage, jd_hash, description, is_open, injection_flags, raw_hash, hydrated FROM jobs"
+                    " WHERE id = ?", (job.id,)
                 ).fetchone()
+                data["raw_hash"] = job.change_key or None
+                data["hydrated"] = int(bool(job.description))
                 if existing and not job.description and existing["description"]:
-                    # A list refresh without descriptions (SmartRecruiters) must not wipe a hydrated one.
+                    # A list refresh without descriptions (SmartRecruiters, Greenhouse light list) must
+                    # not wipe a hydrated one. If the item changed, the kept text is stale: re-hydrate.
                     job = job.model_copy(update={"description": existing["description"], "enrichment": None,
                                                  "injection_flags": json.loads(existing["injection_flags"])})
-                    data = _content(job)
+                    stale = existing["raw_hash"] != job.change_key or not existing["hydrated"]
+                    data = {**_content(job), "raw_hash": job.change_key or None, "hydrated": int(not stale)}
                 if existing:
                     self._update(job, data, existing, now)
                     counts["updated"] += 1
                 else:
                     counts["duplicate" if self._insert(job, data, now) else "new"] += 1
+            for i in range(0, len(touch), 500):
+                chunk = touch[i:i + 500]
+                self.db.execute(f"UPDATE jobs SET last_seen = ? WHERE id IN ({','.join('?' * len(chunk))})",
+                                [now, *chunk])
+        counts["unchanged"] = len(touch)
         return counts
+
+    def _known(self, ids: list[str]) -> dict[str, sqlite3.Row]:
+        out = {}
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            for r in self.db.execute(
+                    "SELECT id, is_open, raw_hash, json_extract(enrich_json, '$.version') AS ev FROM jobs"
+                    f" WHERE id IN ({','.join('?' * len(chunk))})", chunk):
+                out[r["id"]] = r
+        return out
 
     def _update(self, job: JobPosting, data: dict, existing: sqlite3.Row, now: str):
         if existing["description"] and existing["jd_hash"] != data["jd_hash"]:  # not for first hydration
@@ -148,7 +193,7 @@ class Store:
                 (job.id,),
             )
             self._event(job.id, "reopened", stage=existing["stage"])
-        sets = ", ".join(f"{c} = :{c}" for c in _CONTENT_COLS)
+        sets = ", ".join(f"{c} = :{c}" for c in (*_CONTENT_COLS, "raw_hash", "hydrated"))
         self.db.execute(
             f"UPDATE jobs SET {sets}, last_seen = :now WHERE id = :id",
             {**data, "now": now, "id": job.id},
@@ -199,7 +244,7 @@ class Store:
             extra["already_applied"] = 1
             stage, reasons = Stage.FILTERED_OUT.value, [f"already applied (as {other['id']})"]
 
-        cols = ["id", "source", "company_slug", "external_id", *_CONTENT_COLS, *extra,
+        cols = ["id", "source", "company_slug", "external_id", *_CONTENT_COLS, "raw_hash", "hydrated", *extra,
                 "stage", "filter_reasons", "first_seen", "last_seen"]
         self.db.execute(
             f"INSERT INTO jobs ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)})",
@@ -294,14 +339,15 @@ class Store:
     def reenrich(self, force: bool = False) -> int:
         """Recompute enrichment from the stored raw payload for rows that lack it or were
         enriched by an older extractor version. Returns rows updated."""
-        rows = self.db.execute("SELECT * FROM jobs").fetchall()
+        where = "" if force else " WHERE enrich_json IS NULL OR json_extract(enrich_json, '$.version') IS NOT ?"
+        rows = self.db.execute("SELECT * FROM jobs" + where, () if force else (ENRICH_VERSION,)).fetchall()
         todo = [r for r in rows if force or load_enrichment(r) is None]
         with self.db:
             for r in todo:
                 job = row_to_posting(r, with_raw=True)
                 e = enrich(job)
                 self.db.execute("UPDATE jobs SET enrich_json = ?, remote = ? WHERE id = ?",
-                                (e.model_dump_json(), int(e.location.remote), r["id"]))
+                                (dump_enrichment(e), int(e.location.remote), r["id"]))
         return len(todo)
 
     # Stages a re-link may still move to FILTERED_OUT. Later stages carry user work.
@@ -344,11 +390,19 @@ class Store:
 
     FAILING_AFTER = 3
 
-    def record_board(self, source: str, slug: str, job_count: int | None = None, error: str | None = None):
-        """Record one fetch attempt. job_count on success, error on failure."""
+    def record_board(self, source: str, slug: str, job_count: int | None = None, error: str | None = None,
+                     etag: str | None = None, last_modified: str | None = None, unchanged: bool = False,
+                     changed: bool = True):
+        """Record one fetch attempt: job_count on success, error on failure, unchanged for a 304
+        (the count stays; a 304 never makes a board look empty). etag/last_modified are the
+        validators for the next conditional fetch (None clears them)."""
         now = _now()
         with self.db:
-            if error is None:
+            if unchanged:
+                self.db.execute(
+                    "UPDATE board_health SET last_attempt = ?, last_ok = ?, consecutive_failures = 0,"
+                    " last_error = NULL WHERE source = ? AND slug = ?", (now, now, source, slug))
+            elif error is None:
                 self.db.execute(
                     "INSERT INTO board_health (source, slug, last_attempt, last_ok, consecutive_failures, job_count,"
                     " peak_job_count) VALUES (?, ?, ?, ?, 0, ?, ?) ON CONFLICT(source, slug) DO UPDATE SET"
@@ -358,6 +412,11 @@ class Store:
                     " peak_job_count = max(coalesce(board_health.peak_job_count, 0), excluded.job_count)",
                     (source, slug, now, now, job_count, job_count),
                 )
+                self.db.execute(
+                    "UPDATE board_health SET etag = ?, last_modified = ?,"
+                    " last_changed = CASE WHEN ? THEN ? ELSE coalesce(last_changed, ?) END"
+                    " WHERE source = ? AND slug = ?",
+                    (etag, last_modified, int(changed), now, now, source, slug))
             else:
                 self.db.execute(
                     "INSERT INTO board_health (source, slug, last_attempt, consecutive_failures, last_error)"
@@ -369,19 +428,19 @@ class Store:
 
     def update_signals(self, now=None) -> dict[str, int]:
         """Recompute ghost-job signals and legitimacy for every job. Returns counts per level."""
-        from kestrel.signals import compute
+        from kestrel.signals import compute, days_listed
 
         changes = dict(self.db.execute(
             "SELECT job_id, count(*) FROM events WHERE kind = 'jd_changed' GROUP BY job_id").fetchall())
         boards = {(r["source"], r["slug"]): dict(r) for r in self.db.execute("SELECT * FROM board_health")}
         rows = self.db.execute(
             "SELECT id, source, company_slug, title, first_seen, posted_at, posted_at_source, is_open, closed_at,"
-            " reopened_count, repost_count FROM jobs").fetchall()
+            " reopened_count, repost_count, signals_json, legitimacy FROM jobs").fetchall()
         # Median age of each board's open jobs: "listed long" is relative to the company.
         ages: dict[tuple, list[int]] = {}
         for r in rows:
             if r["is_open"]:
-                d = compute(dict(r), now=now).days_listed
+                d = days_listed(dict(r), now)[0]
                 if d is not None:
                     ages.setdefault((r["source"], r["company_slug"]), []).append(d)
         for key, days in ages.items():
@@ -392,10 +451,26 @@ class Store:
         for r in rows:
             s = compute(dict(r), changes.get(r["id"], 0), boards.get((r["source"], r["company_slug"])), now)
             counts[s.legitimacy] = counts.get(s.legitimacy, 0) + 1
-            updates.append((json.dumps(s.to_dict()), s.legitimacy, r["id"]))
+            text = json.dumps(s.to_dict(), separators=(",", ":"))
+            if text != r["signals_json"] or s.legitimacy != r["legitimacy"]:  # write only what changed
+                updates.append((text, s.legitimacy, r["id"]))
         with self.db:
             self.db.executemany("UPDATE jobs SET signals_json = ?, legitimacy = ? WHERE id = ?", updates)
+            self.set_meta("signals_day", (now or datetime.now(UTC)).date().isoformat())
         return counts
+
+    def signals_current(self) -> bool:
+        """Were signals computed today? Listing ages move by whole days, so with no board changed
+        since, recomputing would give the same answer."""
+        return self.get_meta("signals_day") == datetime.now(UTC).date().isoformat()
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: str):
+        self.db.execute("INSERT INTO meta (key, value) VALUES (?, ?)"
+                        " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
     OUTCOMES = ("rejected", "interview", "offer", "withdrawn", "ghosted")
 
@@ -443,6 +518,53 @@ class Store:
     def record_digest(self, count: int, results: dict[str, str]):
         with self.db:
             self._event(None, "digest", count=count, results=results)
+
+    def compact(self, light_ids: list[str], raw_days: int = 30) -> dict[str, int]:
+        """Store less (PF4): drop the description of rows that failed a cheap filter (they are
+        hydrated again if they ever pass), re-pack raw stored before v11, and drop raw for jobs
+        FILTERED_OUT and closed for more than raw_days."""
+        out = {"light": 0, "repacked": 0, "raw_dropped": 0}
+        with self.db:
+            for i in range(0, len(light_ids), 500):
+                chunk = light_ids[i:i + 500]
+                rows = self.db.execute(
+                    f"SELECT id, source, raw FROM jobs WHERE description != ''"
+                    f" AND id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
+                self.db.executemany(
+                    "UPDATE jobs SET description = '', hydrated = 0, raw = ? WHERE id = ?",
+                    [(pack_raw(enrich_raw(r["source"], unpack_raw(r["raw"]))), r["id"]) for r in rows])
+                out["light"] += len(rows)
+            for r in self.db.execute("SELECT id, raw FROM jobs WHERE typeof(raw) = 'text'").fetchall():
+                self.db.execute("UPDATE jobs SET raw = ? WHERE id = ?", (pack_raw(json.loads(r["raw"])), r["id"]))
+                out["repacked"] += 1
+            # enrichment written before the compact format: rewrite it (same content, fewer bytes)
+            for r in self.db.execute(
+                    "SELECT id, enrich_json FROM jobs WHERE enrich_json LIKE '{\"version\":%'").fetchall():
+                self.db.execute("UPDATE jobs SET enrich_json = ? WHERE id = ?",
+                                (dump_enrichment(Enrichment.model_validate_json(r["enrich_json"])), r["id"]))
+            cutoff = (datetime.now(UTC) - timedelta(days=raw_days)).isoformat(timespec="seconds")
+            out["raw_dropped"] = self.db.execute(
+                "UPDATE jobs SET raw = NULL WHERE raw IS NOT NULL AND stage = ? AND is_open = 0 AND closed_at < ?",
+                (Stage.FILTERED_OUT.value, cutoff)).rowcount
+        return out
+
+    def vacuum(self) -> int:
+        """VACUUM, then return the database size in bytes."""
+        self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.db.execute("VACUUM")
+        page = self.db.execute("PRAGMA page_size").fetchone()[0]
+        return page * self.db.execute("PRAGMA page_count").fetchone()[0]
+
+    def validators(self) -> dict[str, dict]:
+        """{"source:slug": {"etag", "last_modified"}} for conditional fetches."""
+        return {f"{r['source']}:{r['slug']}": {"etag": r["etag"], "last_modified": r["last_modified"]}
+                for r in self.db.execute("SELECT source, slug, etag, last_modified FROM board_health"
+                                         " WHERE etag IS NOT NULL OR last_modified IS NOT NULL")}
+
+    def board_job_count(self, source: str, slug: str) -> int:
+        row = self.db.execute("SELECT job_count FROM board_health WHERE source = ? AND slug = ?",
+                              (source, slug)).fetchone()
+        return (row["job_count"] or 0) if row else 0
 
     def board_health(self) -> list[dict]:
         """Every board with a status: ok | failing (3+ failures in a row) | erroring | emptied (had
@@ -550,6 +672,34 @@ class Store:
         return out
 
 
+# Strings this long in a source payload are descriptions (content, descriptionHtml, lists[].content):
+# the sanitized text is already a column, so they are not kept in raw (PF4).
+_RAW_TEXT_MAX = 300
+
+
+def _strip(value):
+    if isinstance(value, dict):
+        return {k: _strip(v) for k, v in value.items() if not (isinstance(v, str) and len(v) > _RAW_TEXT_MAX)}
+    if isinstance(value, list):
+        return [_strip(v) for v in value if not (isinstance(v, str) and len(v) > _RAW_TEXT_MAX)]
+    return value
+
+
+def pack_raw(raw: dict) -> bytes | None:
+    """Source metadata kept for re-enrichment: description-sized strings dropped, zlib-compressed."""
+    if not raw:
+        return None
+    return zlib.compress(json.dumps(_strip(raw), ensure_ascii=False, separators=(",", ":")).encode(), 6)
+
+
+def unpack_raw(value) -> dict:
+    if not value:
+        return {}
+    if isinstance(value, bytes):
+        return json.loads(zlib.decompress(value))
+    return json.loads(value)  # stored before v11
+
+
 def row_to_posting(row: sqlite3.Row, with_raw: bool = False) -> JobPosting:
     from kestrel.textutil import parse_datetime
 
@@ -571,7 +721,7 @@ def row_to_posting(row: sqlite3.Row, with_raw: bool = False) -> JobPosting:
         apply_method=row["apply_method"] or "external",
         posted_at=parse_datetime(row["posted_at"]),
         posted_at_source=row["posted_at_source"] or "",
-        raw=json.loads(row["raw"]) if with_raw and row["raw"] else {},
+        raw=unpack_raw(row["raw"]) if with_raw else {},
         enrichment=None if with_raw else load_enrichment(row),
         injection_flags=json.loads(row["injection_flags"] or "[]"),
     )

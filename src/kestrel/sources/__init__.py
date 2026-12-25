@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
 import httpx
@@ -49,36 +50,56 @@ class FetchReport:
     incomplete: set[str] = field(default_factory=set)  # boards cut short by a job cap
 
 
-def fetch_watchlist(refs: list[str], client: httpx.Client | RetryingClient | None = None,
-                    workers: int = 8, caps: dict[str, int] | None = None) -> FetchReport:
-    """Fetch boards concurrently (at most 4 requests per host at a time, with retries)."""
-    report = FetchReport()
-    own_client = not isinstance(client, RetryingClient)
-    client = client if isinstance(client, RetryingClient) else RetryingClient(client)
+@dataclass
+class BoardResult:
+    ref: str
+    fetch: BoardFetch | None = None  # None when the fetch failed
+    error: str | None = None
 
-    def one(ref: str):
+
+def iter_watchlist(refs: list[str], client: RetryingClient, workers: int = 16, caps: dict[str, int] | None = None,
+                   validators: dict[str, dict] | None = None, lazy: bool = False) -> Iterator[BoardResult]:
+    """Fetch boards concurrently (at most 4 requests per host, with retries) and yield each one
+    as it finishes. validators: {"source:slug": {"etag", "last_modified"}} for conditional fetch."""
+    caps, validators = caps or {}, validators or {}
+
+    def one(ref: str) -> BoardFetch:
         source, slug = parse_board_ref(ref)
         base = ref.partition("=")[0]
-        got = source.fetch_board(client, slug, (caps or {}).get(base) or (caps or {}).get("default"))
+        got = source.fetch_board(client, slug, caps.get(base) or caps.get("default"),
+                                 validators.get(f"{source.name}:{slug}"), lazy=lazy)
         if name := board_name(ref):
             for job in got.jobs:
                 job.company = name
-        return ref, got
+        return got
 
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(one, ref): ref for ref in refs}
+        for fut in as_completed(futures):
+            ref = futures[fut]
+            try:
+                yield BoardResult(ref, fut.result())
+            except BoardNotFound:
+                yield BoardResult(ref, error="board not found (check the slug)")
+            except (httpx.HTTPError, ValueError) as exc:
+                yield BoardResult(ref, error=f"{type(exc).__name__}: {exc}")
+
+
+def fetch_watchlist(refs: list[str], client: httpx.Client | RetryingClient | None = None,
+                    workers: int = 16, caps: dict[str, int] | None = None) -> FetchReport:
+    """Fetch every board, descriptions rendered, and collect the results."""
+    report = FetchReport()
+    own_client = not isinstance(client, RetryingClient)
+    client = client if isinstance(client, RetryingClient) else RetryingClient(client)
     try:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {pool.submit(one, ref): ref for ref in refs}
-            for fut, ref in futures.items():
-                try:
-                    _, got = fut.result()
-                    report.jobs.extend(got.jobs)
-                    report.per_board[ref] = len(got.jobs)
-                    if not got.complete:
-                        report.incomplete.add(ref)
-                except BoardNotFound:
-                    report.errors[ref] = "board not found (check the slug)"
-                except (httpx.HTTPError, ValueError) as exc:
-                    report.errors[ref] = f"{type(exc).__name__}: {exc}"
+        for res in iter_watchlist(refs, client, workers, caps):
+            if res.error:
+                report.errors[res.ref] = res.error
+                continue
+            report.jobs.extend(res.fetch.jobs)
+            report.per_board[res.ref] = len(res.fetch.jobs)
+            if not res.fetch.complete:
+                report.incomplete.add(res.ref)
     finally:
         if own_client:
             client.close()
