@@ -43,8 +43,9 @@ STATE_TAG = {"approved": "ok", "pending": "warn", "void": "bad", "rejected": "ba
 
 
 class ReviewApp:
-    def __init__(self, store, drafts_dir: Path, profile, token: str | None = None):
+    def __init__(self, store, drafts_dir: Path, profile, token: str | None = None, profile_path: Path | None = None):
         self.store, self.drafts_dir, self.profile = store, drafts_dir, profile
+        self.profile_path = profile_path  # set: short answers you type here are learned by the answer bank
         self.token = token or secrets.token_urlsafe(18)
 
     # ---- data ----------------------------------------------------------------------------------
@@ -196,8 +197,18 @@ class ReviewApp:
         path = approval.job_dir(self.drafts_dir, job) / "answers.json" if job else None
         if not path or not path.exists():
             return "no answers file"
-        n = save_edits(path, {k[2:]: v for k, v in form.items() if k.startswith("a_")})
-        return f"Saved {n} change(s)." + (" Approve again to use them." if n else "")
+        edits = {k[2:]: v for k, v in form.items() if k.startswith("a_")}
+        before = {a["qid"]: a for a in json.loads(path.read_text(encoding="utf-8"))["answers"]}
+        n = save_edits(path, edits)
+        learned = {}
+        if n and self.profile_path:
+            from kestrel import bank
+
+            pairs = [(before[q]["label"], v.strip()) for q, v in edits.items()
+                     if q in before and v.strip() and v.strip() != (before[q].get("value") or "")]
+            learned = bank.learn(self.profile_path, pairs)
+        return (f"Saved {n} change(s)." + (" Approve again to use them." if n else "")
+                + (f" {len(learned)} saved to your answer bank for later forms." if learned else ""))
 
 
 def _handler(app: ReviewApp):

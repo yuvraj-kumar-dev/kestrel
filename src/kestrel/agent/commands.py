@@ -54,8 +54,10 @@ finishes."""),
     Command("prepare", "Prepare a full application: resume, the real form's questions, answers", "<job #>", """\
 For job {ARGS}: run `{RUN} draft {ARGS}` (answering any agent tasks), then `{RUN} form {ARGS}`, then
 `{RUN} answers {ARGS}`. Show the **Draft summary**, then the **Answers** table from the job's
-`answers.json`, with every answer that needs the user. Then open the review page for them as in
-/kestrel-review (only they can approve)."""),
+`answers.json`. Then run `{RUN} bank ask {ARGS} --json` and ask the user those questions in one
+message (numbered, with the options); save each answer in their words with
+`{RUN} bank set -q "<question label>" "<answer>" --job {ARGS}` (it also teaches the bank for later
+forms). Then open the review page for them as in /kestrel-review (only they can approve)."""),
     Command("review", "Open the review page to check and approve applications", "<job #>", """\
 Start `{RUN} review {ARGS} --until-decided` as a background (long-running) command; it opens the page
 in the user's browser and prints a link: give them the link. Tell them what to check: the PDF,
@@ -88,6 +90,11 @@ a fresh context that did not write that text (a subagent if you can start one, e
 strict. Collect the answers as {"<task id>": <answer>, ...} in one file in the scratch folder (never
 inside `data/`), then run `{RUN} tasks answer --batch <file>`. Fix and re-post any it rejects. Then
 run again the command that queued them. Tell the user how many tasks you answered, by purpose."""),
+    Command("bank", "Your answer bank: fill it once, reused on every form", "", """\
+Run `{RUN} bank --json` and show a table: question | answer | from (you / from your CV / missing).
+Then run `{RUN} bank missing --json`. If anything is missing, ask the user all of it in one message
+(numbered, with the hints), and save each answer exactly as they wrote it with
+`{RUN} bank set <key> "<answer>"`. Never fill an answer yourself; skipped ones stay empty."""),
     Command("use", "Switch who does the AI work: your coding agent (no key) or your API key", "[agent|api]", """\
 If the user named a mode ({ARGS}), run `{RUN} use <mode>` (agent, api, auto, gemini or anthropic) and
 report the line it prints. Otherwise run `{RUN} use` and show the current mode and why in one line,

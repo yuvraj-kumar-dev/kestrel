@@ -152,10 +152,18 @@ BANK_PATTERNS = {
     "notice_period": r"notice period|when can you (start|join)|earliest (start|joining)|availability to (start|join)|"
                      r"start date(?! (month|year))|join(ing)? date",
     "sponsorship_required": r"sponsor|visa",
+    "current_salary": r"current (annual |fixed )?(salary|ctc|compensation|stipend)",  # before the expected one
     "salary_expectation": r"salary|compensation|\bctc\b|pay expectation|expected (pay|package)",
-    "current_salary": r"current (salary|ctc|compensation)",
     "relocation": r"relocat",
     "why_leaving": r"why (are you|do you want to be) leaving|reason for (leaving|change|switch)",
+    "total_experience": r"total (professional |work |relevant )?experience",
+    "relevant_experience": r"relevant (professional |work )?experience",
+    "edu_start_month": r"^start date month$",
+    "edu_end_month": r"^end date month$",
+    "graduation_year": r"graduation year|year of (graduation|passing)|passing year|^end date year$",
+    "how_did_you_hear": r"how did you (hear|come to know|find|learn)|where did you (hear|find)|source of application",
+    "preferred_locations": r"location preference|preferred (work )?(location|city|cities)",
+    "current_location": r"current (location|city)|where are you (based|located)",
 }
 
 PROFILE_PATTERNS: list[tuple[str, str]] = [
@@ -221,7 +229,9 @@ def bank_match(label: str, bank: dict[str, str | None]) -> str | None:
     """The answer_bank key a question asks for, or None."""
     low = label.lower()
     for key, pat in BANK_PATTERNS.items():
-        if key in bank and re.search(pat, low):
+        # the first pattern that matches decides, even with no entry yet: "Current CTC" must never
+        # fall through to the expected CTC
+        if re.search(pat, low):
             return key
     n = set(_norm(label).split())
     for key in bank:
@@ -296,13 +306,16 @@ def resolve(question: Question, profile: Profile, resume_pdf: str = "") -> Answe
         return Answer(q.id, label, picked or "", "eeo", "high" if picked else "low", picked is None,
                       "you chose not to self-identify (set answer_bank.eeo_* to change)")
     key = bank_match(label, bank)
+    if key and not (bank.get(key) or "").strip() and key not in ("notice_period", "salary_expectation",
+                                                                 "current_salary", "sponsorship_required"):
+        key = None  # an empty entry: let the profile answer, else ask (`kestrel bank ask`)
     if key:
         value = (bank.get(key) or "").strip()
         if key == "sponsorship_required":
             value = _yes_no(q, value) if value else ("Yes" if profile.preferences.needs_sponsorship else "No")
-        if not value and key == "salary_expectation":
+        if not value and key in ("salary_expectation", "current_salary"):
             return Answer(q.id, label, "", "bank", "low", True,
-                          "set answer_bank.salary_expectation; kestrel never invents a figure")
+                          f"set answer_bank.{key}; kestrel never invents a figure")
         return ans(value, "bank", note="" if value else f"fill answer_bank.{key}")
     if re.search(r"salary|compensation|\bctc\b", label, re.I):
         return Answer(q.id, label, "", "none", "low", True,

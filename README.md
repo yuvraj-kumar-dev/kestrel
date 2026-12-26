@@ -62,6 +62,7 @@ For India: Keka is supported because many Indian startups use it and its careers
 | `schedule install [--every 6h] [--dry-run] / show / remove` | Run `discover --digest` on a schedule (Windows Task Scheduler, or cron) |
 | `setup --resume cv.pdf [--yes]` | Build `master.yaml` from your CV (PDF, DOCX, Markdown or text), confirm each block, answer a short preferences interview. `--packet` / `--proposal file.json` let an agent (Claude Code, Codex) do the reading with no API key |
 | `use [agent\|api\|auto\|gemini\|anthropic]` | Who does the AI work: your coding agent (no key, no cost) or your API key. No argument shows the current mode and why. `setup` asks once |
+| `bank [--json] / fill / missing / ask <#> / set <key> <answer> [-q question] [--job <#>]` | Your answer bank: filled from your CV, then your own answers, learned per question and reused on later forms |
 | `llm check [--ping]` | Which key, provider, models and prices will be used (or agent mode); `--ping` tests them |
 | `tasks [--json] / show / answer <id> <file> \| --batch F / clear` | Agent mode: model tasks waiting for the coding agent, printed in full, answered and validated against their schema |
 | `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
@@ -139,6 +140,13 @@ The agent's answers go through exactly what a model's would: schema validation, 
 
 EEO and demographic questions are declined unless you set `answer_bank.eeo_gender` and the like. Salary is never invented. Questions only you can answer (family at the company, consents, how you heard) are flagged. Nothing is submitted; you paste or fill the answers yourself.
 
+**The answer bank fills itself from your CV, then asks you once.**
+
+- `kestrel setup` copies what your CV already shows (current location, graduation year, preferred cities, sponsorship) and then asks the common questions it can't answer: notice period, current and expected CTC, experience, degree start and end months, relocation, how you usually hear about jobs. Enter skips one. Run `kestrel bank fill` to do it again later.
+- When a job's form asks something new, `kestrel bank ask <#>` asks just those questions. Each answer goes into that job and into the bank under the question, so the next form with the same question is filled without asking. Short answers you type on the review page are learned the same way.
+- `kestrel bank` shows each answer and whether it came from you, came from your CV, or is still missing. From an agent, `/kestrel-bank` and `/kestrel-prepare` ask these in chat and save your exact words (`kestrel bank missing --json`, `bank ask <#> --json`, `bank set`).
+- Answers to "why this company" and other writing for a single job are never banked.
+
 ### Review and apply (assisted)
 
 ```bash
@@ -181,12 +189,13 @@ It also installs slash commands for each agent (`.claude/commands`, `.gemini/com
 | `/kestrel-why <#>` | requirement-by-requirement evidence |
 | `/kestrel-gaps` | what your best jobs ask that your facts don't show |
 | `/kestrel-resume <#>` | verified tailored resume |
-| `/kestrel-prepare <#>` | resume, the real form's questions, answers; table of what needs you |
+| `/kestrel-prepare <#>` | resume, the real form's questions, answers; asks you in chat what only you know and banks it |
 | `/kestrel-review <#>` | the agent opens the review page for you and waits for your decision |
 | `/kestrel-apply <#>` | the agent runs the dry run, then opens Chrome filled; you click Submit |
 | `/kestrel-status` | pipeline table and the next best step |
 | `/kestrel-outcome <#> <result>` | record interview, rejection, offer... |
 | `/kestrel-tasks` | answer the model tasks kestrel queued (agent mode, no API key) |
+| `/kestrel-bank` | show your answer bank and ask what's missing, in chat |
 | `/kestrel-use [agent\|api]` | show or switch who does the AI work |
 | `/kestrel-cycle` | find, score, prepare the best match, then stop for your approval |
 

@@ -182,6 +182,19 @@ def setup(
     if gw.calls:
         console.print(f"[dim]LLM cost: ${gw.spent:.4f}[/dim]")
     store.close()
+    if report.ok:
+        import sys
+
+        from kestrel import bank as B
+
+        if not yes and sys.stdin.isatty():
+            _ask_bank(ws)
+        else:
+            B.fill_derived(ws.profile_path)
+            left = B.missing(B.load(ws.profile_path))
+            if left:
+                console.print(f"{len(left)} common form question(s) your CV does not answer (notice period, CTC, "
+                              "...): `kestrel bank fill`, or your agent asks you (`kestrel bank missing --json`).")
     if not report.ok:
         raise typer.Exit(1)
 
@@ -662,6 +675,11 @@ def answers(
             console.print(f"[yellow]not used[/yellow] {a['label'][:60]}: {'; '.join(a['problems'])}", highlight=False)
     review = sum(a["needs_review"] for a in report["answers"])
     console.print(f"{len(report['answers'])} answers, {review} to review: {report['path']}", highlight=False)
+    mine = _pending(Path(report["path"]).with_name("answers.json"))
+    if mine:
+        console.print(f"{len(mine)} question(s) only you can answer: `kestrel bank ask {job['num']}` asks them once "
+                      "and saves them to your answer bank for later forms (or your agent asks you in chat).",
+                      highlight=False)
     if gw.calls:
         console.print(f"[dim]LLM cost ${gw.spent:.4f}[/dim]")
     store.close()
@@ -865,7 +883,7 @@ def review(
             console.print("[red]--until-decided needs a job #[/red]")
             raise typer.Exit(2)
     last = store.db.execute("SELECT coalesce(max(id), 0) FROM approvals").fetchone()[0]
-    app_ = ReviewApp(store, drafts_dir, profile)
+    app_ = ReviewApp(store, drafts_dir, profile, profile_path=ws.profile_path)
     server = serve(app_, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/" + (f"job/{ref}" if ref else "") + f"?t={app_.token}"
     console.print(f"Review page: {url}\n[dim]Only this link works (it carries a one-time token). Ctrl+C to stop.[/dim]",
@@ -1151,3 +1169,211 @@ def tasks_clear(answered: bool = typer.Option(False, "--answered", help="Only re
     n = T.clear(store.db, answered)
     store.close()
     console.print(f"removed {n} task(s)")
+
+
+# ---- answer bank ------------------------------------------------------------------------------------
+
+bank_app = typer.Typer(help="Your answer bank: reusable answers to application questions, in your own words.",
+                       invoke_without_command=True)
+app.add_typer(bank_app, name="bank")
+
+
+def _bank_rows(ws) -> list[dict]:
+    from kestrel import bank as B
+
+    data = B.load(ws.profile_path)
+    saved = {k: v for k, v in (data.get("answer_bank") or {}).items()}
+    derived = B.derive(data)
+    rows = []
+    for k in dict.fromkeys([*B.STANDARD_KEYS, *saved, *derived]):
+        v = str(saved.get(k) or "").strip()
+        src = ("from your CV" if v == str(derived.get(k) or "") else "you") if v else ""
+        if not v and derived.get(k):
+            v, src = derived[k], "from your CV"
+        q = next((x.question for x in B.STANDARD if x.key == k), k.replace("_", " "))
+        rows.append({"key": k, "question": q, "value": v, "source": src or "missing"})
+    return rows
+
+
+@bank_app.callback()
+def bank_list(ctx: typer.Context, as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")):
+    """Show the answer bank: what is filled (by you or from your CV) and what is missing."""
+    if ctx.invoked_subcommand:
+        return
+    ws, store = _open()
+    store.close()
+    rows = _bank_rows(ws)
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return
+    t = Table(box=None)
+    for c in ("Key", "Answer", "From"):
+        t.add_column(c, overflow="fold")
+    for r in rows:
+        style = {"you": "green", "from your CV": "cyan"}.get(r["source"], "yellow")
+        t.add_row(r["key"], r["value"] or "[dim]-[/dim]", f"[{style}]{r['source']}[/{style}]")
+    console.print(t)
+    gaps = sum(r["source"] == "missing" for r in rows)
+    if gaps:
+        console.print(f"{gaps} missing: `kestrel bank fill` asks them (or your agent asks you in chat).")
+
+
+def _ask_bank(ws) -> None:
+    """Terminal: fill what the CV shows, then ask the standard questions it cannot answer."""
+    from kestrel import bank as B
+
+    got = B.fill_derived(ws.profile_path)
+    if got:
+        console.print(f"[dim]from your CV: {', '.join(f'{k}={v}' for k, v in got.items())}[/dim]", highlight=False)
+    todo = B.missing(B.load(ws.profile_path))
+    if not todo:
+        return
+    console.print("\n[bold]Answer bank[/bold]: questions application forms ask that your CV does not answer. "
+                  "Your words are saved and reused on every form; Enter skips one.")
+    values = {}
+    for q in todo:
+        v = typer.prompt(f"{q.question}" + (f" ({q.hint})" if q.hint else ""), default="", show_default=False)
+        if v.strip():
+            values[q.key] = v.strip()
+    changed = B.set_values(ws.profile_path, values)
+    console.print(f"[green]saved[/green] {len(changed)} answer(s) to answer_bank in {ws.profile_path.name}")
+
+
+@bank_app.command("fill")
+def bank_fill():
+    """Fill the bank: copy what your CV shows, then ask the common questions it cannot answer."""
+    import sys
+
+    ws, store = _open()
+    store.close()
+    if not sys.stdin.isatty():
+        from kestrel import bank as B
+
+        got = B.fill_derived(ws.profile_path)
+        todo = B.missing(B.load(ws.profile_path))
+        console.print(f"filled {len(got)} from your CV; {len(todo)} need you. Not a terminal: "
+                      "`kestrel bank missing --json` lists them, `kestrel bank set <key> \"<answer>\"` saves one.")
+        return
+    _ask_bank(ws)
+
+
+@bank_app.command("missing")
+def bank_missing(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")):
+    """The common questions the bank and your CV cannot answer yet (for an agent to ask you in chat)."""
+    from kestrel import bank as B
+
+    ws, store = _open()
+    store.close()
+    B.fill_derived(ws.profile_path)
+    todo = B.missing(B.load(ws.profile_path))
+    if as_json:
+        print(json.dumps([{"key": q.key, "question": q.question, "hint": q.hint} for q in todo], ensure_ascii=False,
+                         indent=1))
+        return
+    for q in todo:
+        console.print(f"{q.key:22} {q.question}" + (f" [dim]({q.hint})[/dim]" if q.hint else ""), highlight=False)
+    if not todo:
+        console.print("Nothing missing.")
+
+
+def _job_answers_path(ws, store, ref: str):
+    from kestrel.approval import job_dir
+
+    job = store.get(ref)
+    if not job:
+        console.print(f"[red]No job {ref}[/red]")
+        raise typer.Exit(1)
+    path = job_dir(ws.data_dir / "drafts", dict(job)) / "answers.json"
+    if not path.exists():
+        console.print(f"[red]No answers for #{job['num']} yet: run `kestrel answers {job['num']}`[/red]")
+        raise typer.Exit(1)
+    return job, path
+
+
+def _pending(path) -> list[dict]:
+    """A job's questions that still need the user (files and free-text writing excluded)."""
+    from kestrel.answers import _is_free_text
+
+    out = []
+    for a in json.loads(path.read_text(encoding="utf-8"))["answers"]:
+        if a["needs_review"] and not a["value"] and a.get("kind") != "file" and not _is_free_text(a["label"]):
+            out.append({"qid": a["qid"], "label": a["label"], "options": a.get("options") or [],
+                        "required": a.get("required", False), "note": a.get("note", "")})
+    return out
+
+
+def _apply_to_job(ws, path, pairs: list[tuple[str, str]]) -> int:
+    """Put the user's answers into a job's answers.json (as their own) and learn them for later forms."""
+    from kestrel import bank as B
+    from kestrel.answers import _norm, save_edits
+
+    labels = {_norm(a["label"]): a["qid"] for a in json.loads(path.read_text(encoding="utf-8"))["answers"]}
+    edits = {labels[_norm(lab)]: v for lab, v in pairs if _norm(lab) in labels}
+    n = save_edits(path, edits) if edits else 0
+    B.learn(ws.profile_path, pairs)
+    return n
+
+
+@bank_app.command("set")
+def bank_set(key: str = typer.Argument(None, help="Bank key (see `kestrel bank`), e.g. notice_period."),
+             value: str = typer.Argument(None, help="Your answer, in your words."),
+             question: str = typer.Option(None, "--question", "-q", help="Save the answer to this form question "
+                                          "instead of a key (the bank learns it for later forms)."),
+             job: str = typer.Option(None, "--job", help="Also put it into this job's answers (voids its approval).")):
+    """Save one answer to the bank, in your words."""
+    from kestrel import bank as B
+
+    if question and value is None and key is not None:
+        key, value = None, key  # `bank set -q "<question>" "<answer>"`
+    if value is None or not (key or question):
+        console.print("Give a key and an answer, or --question \"<question>\" and an answer.")
+        raise typer.Exit(2)
+    ws, store = _open()
+    try:
+        if job:
+            j, path = _job_answers_path(ws, store, job)
+            label = question or next((p["label"] for p in _pending(path) if B.key_for(p["label"]) == key), key)
+            n = _apply_to_job(ws, path, [(label, value)])
+            if key and not question:
+                B.set_values(ws.profile_path, {key: value})
+            console.print(f"saved; #{j['num']}: {n} answer(s) updated" + (" (approve again on the review page)"
+                                                                          if n else ""), highlight=False)
+        elif question:
+            changed = B.learn(ws.profile_path, [(question, value)])
+            console.print(f"saved as {', '.join(changed) or 'nothing (empty, too long or free-text writing)'}",
+                          highlight=False)
+        else:
+            B.set_values(ws.profile_path, {key: value})
+            console.print(f"saved {key}", highlight=False)
+    finally:
+        store.close()
+
+
+@bank_app.command("ask")
+def bank_ask(ref: str = typer.Argument(..., help="Job #: ask its questions that only you can answer."),
+             as_json: bool = typer.Option(False, "--json", help="List them instead of asking (for an agent).")):
+    """Ask the questions a job's form needs from you, save them to that job and to the bank."""
+    ws, store = _open()
+    try:
+        job, path = _job_answers_path(ws, store, ref)
+        todo = _pending(path)
+        if as_json:
+            print(json.dumps(todo, ensure_ascii=False, indent=1))
+            return
+        if not todo:
+            console.print(f"#{job['num']}: nothing left that only you can answer.")
+            return
+        console.print(f"[bold]#{job['num']} {job['company']}[/bold]: {len(todo)} question(s) need you. Your answers "
+                      "are saved to this job and to your answer bank for later forms; Enter skips one.",
+                      highlight=False)
+        pairs = []
+        for p in todo:
+            opts = f" [{' / '.join(p['options'][:8])}]" if p["options"] else ""
+            v = typer.prompt(f"{p['label']}{opts}", default="", show_default=False)
+            if v.strip():
+                pairs.append((p["label"], v.strip()))
+        n = _apply_to_job(ws, path, pairs)
+        console.print(f"[green]saved[/green] {n} answer(s) to #{job['num']}" +
+                      (" (approve again on the review page)" if n else ""), highlight=False)
+    finally:
+        store.close()
