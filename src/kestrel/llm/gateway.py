@@ -26,7 +26,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from kestrel.llm import tasks as agent_tasks
-from kestrel.llm.base import BudgetExceeded, LLMError, NeedsAgent, Provider, TaskPacket, output_schema
+from kestrel.llm.base import BudgetExceeded, LLMError, NeedsAgent, NoProvider, Provider, TaskPacket, output_schema
 from kestrel.llm.prompts import load_prompt
 from kestrel.llm.providers import DEFAULT_MODELS, PRICES, available, make_provider
 
@@ -36,7 +36,7 @@ MAX_REASKS = 2
 
 @dataclass
 class LLMSettings:
-    provider: str = "auto"  # auto | anthropic | gemini | agent
+    provider: str = "auto"  # auto | agent | api | anthropic | gemini
     models: dict[str, dict[str, str]] = field(default_factory=dict)
     max_usd_per_run: float = 0.50
     max_usd_per_day: float = 2.00
@@ -54,11 +54,19 @@ class LLMSettings:
         )
 
     def resolve_provider(self) -> str:
-        if self.provider != "auto":
+        """auto: the coding agent running kestrel if there is one, else an API key, else the agent.
+        api: whichever key is set. agent / anthropic / gemini: exactly that. (`kestrel use` sets it.)"""
+        if self.provider not in ("auto", "api"):
             return self.provider
+        if self.provider == "auto" and agent_tasks.detect_agent():
+            return agent_tasks.AGENT
         keys = available()
-        # no key: the coding agent driving kestrel answers the tasks (`kestrel tasks`)
-        return keys[0] if keys else agent_tasks.AGENT
+        if keys:
+            return keys[0]
+        if self.provider == "api":
+            raise NoProvider("llm.provider is api but no key is set: set ANTHROPIC_API_KEY or GEMINI_API_KEY, "
+                             "or switch to your coding agent with `kestrel use agent`")
+        return agent_tasks.AGENT
 
     def model(self, provider: str, tier: str) -> str:
         if provider == agent_tasks.AGENT:

@@ -94,14 +94,16 @@ answer this", or "set answer_bank.salary_expectation").
 
 The same steps are installed as slash commands (Claude Code, Gemini CLI, Copilot and Cursor;
 Codex as `/prompts:kestrel-*`): `/kestrel-find`, `/kestrel-score [n]`, `/kestrel-why <#>`,
-`/kestrel-gaps`, `/kestrel-resume <#>`, `/kestrel-prepare <#>`, `/kestrel-review`, `/kestrel-tasks`,
+`/kestrel-gaps`, `/kestrel-resume <#>`, `/kestrel-prepare <#>`, `/kestrel-review`, `/kestrel-tasks`, `/kestrel-use [agent|api]`,
 `/kestrel-apply <#>`, `/kestrel-status`, `/kestrel-outcome <#> <result>`, `/kestrel-cycle`.
 A plain-language request and its slash command do the same thing.
 
 ## No API key: you are the model (agent mode)
 
-When no API key is set (or `llm.provider: agent` in `kestrel.yaml`, or the environment variable
-`KESTREL_LLM_PROVIDER=agent`), kestrel calls no API and spends nothing. Each model task (CV
+By default kestrel gives its AI work to you, the coding agent running it, even if an API key is
+set (it recognises Claude Code, Codex, Cursor and Gemini CLI from their environment; others can
+set `KESTREL_AGENT=1`). The user switches with `{{RUN}} use agent` or `{{RUN}} use api` (their
+key), and `{{RUN}} use` shows the current mode. In agent mode kestrel calls no API and spends nothing. Each model task (CV
 reading, requirements, evidence matching, resume rewrite, answers, and the judge that checks
 them) is queued for you, and the command stops with exit code 3 and "N task(s) waiting for an
 agent". Then:
@@ -121,9 +123,8 @@ the judge ran in the same context). Be strict: a claim not stated in its cited f
 or "no". The code checks (scope, numbers, skills) run either way, and a bullet the judge does not
 pass is replaced by the user's own fact text.
 
-If a command fails with a quota or 503 error and the user has an API key, say so plainly and offer
-agent mode for this run: `KESTREL_LLM_PROVIDER=agent` before the command (PowerShell:
-`$env:KESTREL_LLM_PROVIDER="agent"`). The older single-task route still works:
+If a command fails with a quota or 503 error in api mode, say so plainly and offer to switch:
+`{{RUN}} use agent` (ask first; it changes their setting). The older single-task route still works:
 `draft N --packet` then `draft N --rewrite <file> --agent <your name>`, and the same for `answers`
 with `--written`.
 

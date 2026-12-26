@@ -50,14 +50,55 @@ def _answer_all(db, respond) -> list[dict]:
     return shown
 
 
-def test_no_key_means_agent_and_env_can_force_it(monkeypatch):
-    for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "KESTREL_LLM_PROVIDER"):
+@pytest.fixture
+def clean_env(monkeypatch):
+    for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "KESTREL_LLM_PROVIDER", *T.AGENT_MARKERS):
         monkeypatch.delenv(k, raising=False)
-    assert LLMSettings().resolve_provider() == "agent"
-    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    return monkeypatch
+
+
+def test_auto_prefers_the_coding_agent_then_a_key_then_the_agent(clean_env):
+    assert T.detect_agent() is None
+    assert LLMSettings().resolve_provider() == "agent"  # no key, no agent detected
+    clean_env.setenv("GEMINI_API_KEY", "x")
     assert LLMSettings.from_config({}).resolve_provider() == "gemini"
-    monkeypatch.setenv("KESTREL_LLM_PROVIDER", "agent")  # a key with no quota left: use the agent anyway
+    clean_env.setenv("CLAUDECODE", "1")  # running inside Claude Code: the agent, even with a key
+    assert T.detect_agent() == "Claude Code"
+    assert LLMSettings.from_config({}).resolve_provider() == "agent"
+    assert LLMSettings.from_config({"llm": {"provider": "api"}}).resolve_provider() == "gemini"  # choice wins
+
+
+def test_api_without_a_key_says_how_to_switch(clean_env):
+    from kestrel.llm import NoProvider
+
+    with pytest.raises(NoProvider, match="kestrel use agent"):
+        LLMSettings(provider="api").resolve_provider()
+
+
+def test_env_forces_agent_over_config(clean_env):
+    clean_env.setenv("GEMINI_API_KEY", "x")
+    clean_env.setenv("KESTREL_LLM_PROVIDER", "agent")
     assert LLMSettings.from_config({"llm": {"provider": "gemini"}}).resolve_provider() == "agent"
+
+
+def test_use_switches_and_saves_the_mode(tmp_path, clean_env):
+    from typer.testing import CliRunner
+
+    from kestrel import cli, cli_stage2  # noqa: F401 - registers the commands
+    from kestrel.config import load_workspace
+
+    clean_env.chdir(tmp_path)
+    clean_env.setenv("KESTREL_HOME", str(tmp_path))
+    runner = CliRunner()
+    assert runner.invoke(cli.app, ["init"]).exit_code == 0
+    assert "no API key set" in runner.invoke(cli.app, ["use"]).output
+    res = runner.invoke(cli.app, ["use", "api"])
+    assert res.exit_code == 0 and "No key found" in res.output
+    assert load_workspace(tmp_path).config["llm"]["provider"] == "api"
+    assert runner.invoke(cli.app, ["use", "agent"]).exit_code == 0
+    assert load_workspace(tmp_path).config["llm"]["provider"] == "agent"
+    assert "your coding agent" in runner.invoke(cli.app, ["use"]).output
+    assert runner.invoke(cli.app, ["use", "banana"]).exit_code == 2
 
 
 def test_task_is_queued_validated_cached_and_logged_at_zero_cost(db):
@@ -176,3 +217,22 @@ def test_tasks_cli_lists_shows_and_answers(tmp_path, monkeypatch):
     res = runner.invoke(cli.app, ["tasks", "answer", "--batch", str(tmp_path / "a.json")])
     assert res.exit_code == 0 and "1 accepted" in res.output
     assert "No tasks waiting" in runner.invoke(cli.app, ["tasks"]).output
+
+
+def test_setup_asks_once_who_does_the_ai_work(tmp_path, clean_env):
+    import sys
+
+    import typer
+
+    from kestrel import cli_stage2
+    from kestrel.config import init_workspace, load_workspace
+
+    init_workspace(tmp_path)
+    ws = load_workspace(tmp_path)
+    clean_env.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    asked = []
+    clean_env.setattr(typer, "prompt", lambda text, default=None: asked.append(default) or "1")
+    cli_stage2._ask_mode(ws)
+    assert asked == ["1"] and load_workspace(tmp_path).config["llm"]["provider"] == "agent"
+    cli_stage2._ask_mode(load_workspace(tmp_path))  # saved: not asked again
+    assert len(asked) == 1

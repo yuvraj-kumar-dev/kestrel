@@ -38,9 +38,10 @@ dedupe:
   other_city: link
 
 llm:
-  # Scoring and drafting use your own key: ANTHROPIC_API_KEY or GEMINI_API_KEY (environment
-  # only, never this file). auto picks Claude if its key is set, else Gemini.
-  provider: auto            # auto | anthropic | gemini
+  # Who does the AI work (switch with `kestrel use`): agent = the coding agent driving kestrel
+  # (Claude Code, Codex, ...; no key, no cost); api = your key, ANTHROPIC_API_KEY or GEMINI_API_KEY
+  # (environment only, never this file); auto = the agent when kestrel runs inside one, else a key.
+  provider: auto            # auto | agent | api | anthropic | gemini
   # Models per tier. cheap: requirements and matching; strong: CV import and resume rewrite;
   # judge: the verifier. Uncomment to override the defaults shown by `kestrel llm check`.
   # models:

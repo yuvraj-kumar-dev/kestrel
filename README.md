@@ -61,6 +61,7 @@ For India: Keka is supported because many Indian startups use it and its careers
 | `digest [--dry-run] [--all]` | Send jobs shortlisted since the last digest to the `notify.channels` in `kestrel.yaml` |
 | `schedule install [--every 6h] [--dry-run] / show / remove` | Run `discover --digest` on a schedule (Windows Task Scheduler, or cron) |
 | `setup --resume cv.pdf [--yes]` | Build `master.yaml` from your CV (PDF, DOCX, Markdown or text), confirm each block, answer a short preferences interview. `--packet` / `--proposal file.json` let an agent (Claude Code, Codex) do the reading with no API key |
+| `use [agent\|api\|auto\|gemini\|anthropic]` | Who does the AI work: your coding agent (no key, no cost) or your API key. No argument shows the current mode and why. `setup` asks once |
 | `llm check [--ping]` | Which key, provider, models and prices will be used (or agent mode); `--ping` tests them |
 | `tasks [--json] / show / answer <id> <file> \| --batch F / clear` | Agent mode: model tasks waiting for the coding agent, printed in full, answered and validated against their schema |
 | `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
@@ -95,7 +96,7 @@ A role's fingerprint is its normalized company and title. The same role in an ov
 
 ### Scoring and tailoring (your own API key, or your coding agent)
 
-Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestrel.yaml`), then `kestrel llm check --ping`. No key? Then your coding agent is the model: see [Agent mode](#agent-mode-no-api-key). kestrel calls the providers through its own small layer over the official SDKs:
+Run kestrel from a coding agent and the agent does this work for you, with no key (see [Agent mode](#agent-mode-no-api-key)). To use your own key instead, set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestrel.yaml`), run `kestrel use api`, then `kestrel llm check --ping`. kestrel calls the providers through its own small layer over the official SDKs:
 
 - Every call has a versioned prompt (`src/kestrel/prompts/*.md`), an output schema, a cache entry and a log row. A re-run costs nothing; `kestrel cost` shows the spend; `llm.max_usd_per_run` and `llm.max_usd_per_day` stop a run cleanly.
 - **The model never gives the score.** It extracts the posting's requirements and says, for each, which of your fact ids support it. Code checks every citation, counts years from your role dates, and computes the score, caps (for example must-have coverage under 60% caps at 60) and tier (apply 75+, maybe 60-74, skip).
@@ -109,7 +110,15 @@ Measured on real postings: about $0.003-0.006 per scored job and $0.02-0.045 per
 
 ### Agent mode (no API key)
 
-With no API key set, kestrel uses no API at all: every model task (reading your CV, extracting requirements, matching evidence, rewriting the resume, writing answers, and the judge that checks them) is queued for the coding agent that drives kestrel (Claude Code, Codex, Copilot, Cursor, Gemini CLI). Force it with a key present (for example when its quota is out) with `llm.provider: agent` in `kestrel.yaml` or `KESTREL_LLM_PROVIDER=agent`.
+Who does the AI work is one setting, `llm.provider`, which `kestrel setup` asks about the first time and `kestrel use` switches:
+
+| `kestrel use ...` | AI work done by |
+|---|---|
+| `agent` | the coding agent driving kestrel: no key, no cost |
+| `api` | your key (`GEMINI_API_KEY` or `ANTHROPIC_API_KEY`); `gemini` / `anthropic` pin one |
+| `auto` (default) | the coding agent when kestrel runs inside one (Claude Code, Codex, Cursor and Gemini CLI are recognised from their environment; any other can set `KESTREL_AGENT=1`), else your key, else the agent |
+
+In agent mode kestrel uses no API at all: every model task (reading your CV, extracting requirements, matching evidence, rewriting the resume, writing answers, and the judge that checks them) is queued for the coding agent that drives kestrel (Claude Code, Codex, Copilot, Cursor, Gemini CLI). `KESTREL_LLM_PROVIDER` overrides the setting for one shell.
 
 ```text
 kestrel score            -> "40 task(s) waiting for an agent" (exit code 3)
@@ -176,6 +185,7 @@ It also installs slash commands for each agent (`.claude/commands`, `.gemini/com
 | `/kestrel-status` | pipeline table and the next best step |
 | `/kestrel-outcome <#> <result>` | record interview, rejection, offer... |
 | `/kestrel-tasks` | answer the model tasks kestrel queued (agent mode, no API key) |
+| `/kestrel-use [agent\|api]` | show or switch who does the AI work |
 | `/kestrel-cycle` | find, score, prepare the best match, then stop for your approval |
 
 `jobs`, `drafts`, `why`, `gaps` and `tasks` take `--json` for scripts and agents.

@@ -82,7 +82,9 @@ def init(path: Path = typer.Argument(Path("."), help="Folder to set up.")):
     if not created:
         console.print("Already set up; nothing changed.")
     console.print("\nNext: fill in [bold]data/profile/master.yaml[/bold] (at least `preferences`), "
-                  "edit the watchlist in [bold]kestrel.yaml[/bold], then run [bold]kestrel discover[/bold].")
+                  "edit the watchlist in [bold]kestrel.yaml[/bold], then run [bold]kestrel discover[/bold]. "
+                  "AI work (scoring, resumes) runs on your coding agent or your API key: "
+                  "[bold]kestrel use agent[/bold] or [bold]kestrel use api[/bold].")
 
 
 @watch_app.command("list")

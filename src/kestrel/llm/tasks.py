@@ -24,6 +24,31 @@ from kestrel.llm.base import TaskPacket
 
 AGENT = "agent"
 
+# Set by coding agents in the shells they run commands in. Best effort: the names come from the agents'
+# behaviour as tracked by agent-detection libraries, not from vendor docs, so the saved choice
+# (`kestrel use`) always wins. KESTREL_AGENT=1 marks any other agent.
+AGENT_MARKERS = {
+    "CLAUDECODE": "Claude Code",
+    "GEMINI_CLI": "Gemini CLI",
+    "CODEX_SANDBOX": "Codex",
+    "CODEX_THREAD_ID": "Codex",
+    "CODEX_SANDBOX_NETWORK_DISABLED": "Codex",
+    "CURSOR_AGENT": "Cursor",
+    "AI_AGENT": "a coding agent",
+    "KESTREL_AGENT": "a coding agent",
+}
+
+
+def detect_agent(env=None) -> str | None:
+    """The coding agent this command runs under, if it can tell."""
+    import os
+
+    env = os.environ if env is None else env
+    for var, name in AGENT_MARKERS.items():
+        if env.get(var, "").strip() not in ("", "0", "false"):
+            return name
+    return None
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")

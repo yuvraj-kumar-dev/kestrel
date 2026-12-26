@@ -82,6 +82,11 @@ a fresh context that did not write that text (a subagent if you can start one, e
 strict. Collect the answers as {"<task id>": <answer>, ...} in one file in the scratch folder (never
 inside `data/`), then run `{RUN} tasks answer --batch <file>`. Fix and re-post any it rejects. Then
 run again the command that queued them. Tell the user how many tasks you answered, by purpose."""),
+    Command("use", "Switch who does the AI work: your coding agent (no key) or your API key", "[agent|api]", """\
+If the user named a mode ({ARGS}), run `{RUN} use <mode>` (agent, api, auto, gemini or anthropic) and
+report the line it prints. Otherwise run `{RUN} use` and show the current mode and why in one line,
+with the options. agent: you do the AI work through kestrel's tasks, no key and no cost. api: their
+key (GEMINI_API_KEY or ANTHROPIC_API_KEY in their environment; never ask them to paste a key to you)."""),
     Command("cycle", "Run the whole cycle up to your approval: find, score, prepare the best match", "", """\
 1. `/kestrel-find` steps: discover and show the shortlist table.
 2. Score the shortlist (say how many first) and show the scores table.

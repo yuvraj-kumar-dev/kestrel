@@ -53,9 +53,15 @@ def _agent_wait(gw, again: str, stop: bool = True) -> None:
     n = len(gw.waiting)
     if not n:
         return
-    console.print(f"[yellow]{n} task(s) waiting for an agent[/yellow] (no API key is used: llm provider is agent). "
-                  f"Answer them with `kestrel tasks show --json` and `kestrel tasks answer`, then run "
+    from kestrel.llm.tasks import detect_agent
+
+    console.print(f"[yellow]{n} task(s) waiting for an agent[/yellow] (AI work is set to your coding agent; no API "
+                  f"key is used). Answer them with `kestrel tasks show --json` and `kestrel tasks answer`, then run "
                   f"`kestrel {again}` again.", highlight=False)
+    if not detect_agent():
+        console.print("[dim]Running this yourself? Open this folder in your coding agent (Claude Code, Codex, Copilot, "
+                      "Cursor, Gemini CLI) and ask it to answer kestrel's tasks (/kestrel-tasks), or switch to an API "
+                      "key with `kestrel use api`.[/dim]", highlight=False)
     if stop:
         raise typer.Exit(AGENT_WAIT_EXIT)
 
@@ -112,6 +118,8 @@ def setup(
     from kestrel.llm import LLMError, NeedsAgent
 
     ws, store = _open()
+    if not (yes or proposal or packet):
+        _ask_mode(ws)
     text = onboard.extract_text(resume)
     contact, redacted = onboard.split_contact(text)
     gw = _gateway(ws, store)
@@ -176,6 +184,105 @@ def setup(
     store.close()
     if not report.ok:
         raise typer.Exit(1)
+
+
+MODES = {
+    "agent": "your coding agent (Claude Code, Codex, Copilot, Cursor, Gemini CLI) does the AI work: no key, no cost",
+    "api": "your API key does it (GEMINI_API_KEY or ANTHROPIC_API_KEY; whichever is set)",
+    "auto": "your coding agent when kestrel runs inside one, else your API key",
+    "gemini": "your Gemini key only",
+    "anthropic": "your Claude (Anthropic) key only",
+}
+
+
+def _mode_now(ws) -> tuple[str, str, str]:
+    """(setting, what it resolves to, why)."""
+    from kestrel.llm import LLMError, LLMSettings
+    from kestrel.llm.providers import available
+    from kestrel.llm.tasks import detect_agent
+
+    s = LLMSettings.from_config(ws.config)
+    try:
+        resolved = s.resolve_provider()
+    except LLMError:
+        resolved = "none"
+    agent, keys = detect_agent(), available()
+    if os.environ.get("KESTREL_LLM_PROVIDER"):
+        why = "set by the KESTREL_LLM_PROVIDER environment variable"
+    elif s.provider == "auto":
+        why = (f"running inside {agent}" if agent and resolved == "agent" else
+               "no coding agent detected, and a key is set" if keys else "no API key set")
+    elif resolved == "none":
+        why = "no API key is set"
+    else:
+        why = "your choice (`kestrel use`)"
+    return s.provider, resolved, why
+
+
+def _save_mode(ws, mode: str) -> None:
+    ws.config.setdefault("llm", {})
+    if ws.config["llm"] is None:
+        ws.config["llm"] = {}
+    ws.config["llm"]["provider"] = mode
+    ws.save_config()
+
+
+def _ask_mode(ws) -> None:
+    """First setup in a terminal: ask who does the AI work, once, and save it."""
+    import sys
+
+    from kestrel.llm.providers import available
+    from kestrel.llm.tasks import detect_agent
+
+    setting = str(((ws.config.get("llm") or {}).get("provider")) or "auto")
+    if setting != "auto" or os.environ.get("KESTREL_LLM_PROVIDER") or not sys.stdin.isatty():
+        return
+    agent, keys = detect_agent(), available()
+    console.print("\n[bold]Who should do the AI work[/bold] (reading your CV, scoring jobs, writing resumes)?")
+    console.print("  1. your coding agent (Claude Code, Codex, Copilot, Cursor, Gemini CLI): no API key, no cost"
+                  + (f" [green]({agent} detected)[/green]" if agent else ""))
+    console.print("  2. your own API key (Gemini or Claude)" + (f" [green]({', '.join(keys)} key set)[/green]"
+                                                                if keys else " [dim](no key set yet)[/dim]"))
+    choice = typer.prompt("Choose 1 or 2", default="1" if agent or not keys else "2").strip()
+    mode = "api" if choice == "2" else "agent"
+    _save_mode(ws, mode)
+    console.print(f"[green]saved[/green] llm.provider: {mode}. Switch any time with `kestrel use agent` or "
+                  "`kestrel use api`.")
+    if mode == "api" and not keys:
+        console.print("[yellow]No key set yet.[/yellow] Set GEMINI_API_KEY or ANTHROPIC_API_KEY in your environment "
+                      "(never in kestrel.yaml), then run setup again.")
+        raise typer.Exit(1)
+
+
+@app.command()
+def use(mode: str = typer.Argument(None, help="agent | api | auto | gemini | anthropic. Omit to show the current.")):
+    """Switch who does the AI work: your coding agent (no key) or your API key."""
+    from kestrel.llm.providers import available
+
+    ws, store = _open()
+    store.close()
+    if mode is None:
+        setting, resolved, why = _mode_now(ws)
+        shown = {"agent": "your coding agent", "none": "nothing (no key)"}.get(resolved, f"your {resolved} API key")
+        console.print(f"AI work: [bold]{shown}[/bold] (llm.provider: {setting}; {why})", highlight=False)
+        for m, text in MODES.items():
+            console.print(f"  kestrel use {m:9}  {text}", highlight=False)
+        return
+    mode = mode.strip().lower()
+    if mode not in MODES:
+        console.print(f"[red]Unknown mode {mode}.[/red] Use one of: {', '.join(MODES)}.")
+        raise typer.Exit(2)
+    _save_mode(ws, mode)
+    console.print(f"[green]AI work set to {mode}[/green]: {MODES[mode]}.", highlight=False)
+    needs = {"api": available(), "gemini": [k for k in available() if k == "gemini"],
+             "anthropic": [k for k in available() if k == "anthropic"]}
+    if mode in needs and not needs[mode]:
+        env = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}.get(mode, "GEMINI_API_KEY or "
+                                                                                    "ANTHROPIC_API_KEY")
+        console.print(f"[yellow]No key found.[/yellow] Set {env} in your environment (never in kestrel.yaml).")
+    if os.environ.get("KESTREL_LLM_PROVIDER"):
+        console.print(f"[yellow]Note:[/yellow] KESTREL_LLM_PROVIDER={os.environ['KESTREL_LLM_PROVIDER']} is set in "
+                      "this shell and overrides this setting.")
 
 
 class _null:
@@ -420,11 +527,13 @@ def llm_check(ping: bool = typer.Option(False, help="Make one tiny call to confi
         provider = s.resolve_provider()
     except LLMError as exc:
         _llm_fail(exc)
-    console.print(f"provider: [bold]{provider}[/bold] (llm.provider: {s.provider})")
+
+    console.print(f"provider: [bold]{provider}[/bold] (llm.provider: {s.provider}; {_mode_now(ws)[2]}). "
+                  "Switch with `kestrel use agent|api`.", highlight=False)
     if provider == "agent":
         console.print("agent mode: no API is called and nothing is spent. Commands queue their model tasks for "
-                      "the coding agent driving kestrel; it answers them with `kestrel tasks`. Set an API key, "
-                      "or llm.provider, to use a model instead.")
+                      "the coding agent driving kestrel; it answers them with `kestrel tasks`. Switch to your API "
+                      "key with `kestrel use api`.")
         store.close()
         return
     for tier in ("cheap", "strong", "judge"):
