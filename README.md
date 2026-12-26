@@ -3,21 +3,33 @@
 A local-first job search pipeline: discover → filter → score → tailor → **you approve** → apply.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it.
 
-**Status: Stage 1.5 (hardening) complete.** Discovery from Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio and Keka (an Indian ATS used by many Indian startups); a company-name resolver; any job link resolved to its canonical posting; deterministic parsing of location, remote scope, pay, visa sponsorship, clearance and seniority; hard filters; dedupe across sources; a sanitizer that strips hidden text and flags prompt-injection lines; a migrating SQLite database with history. Scoring, tailoring, review and applying come next (see [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md)).
+**Status:** discovery from eight ATS families (Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio, Keka), evidence-based scoring, verified tailored resumes and answers, a review page where you approve, and assisted apply in your own Chrome (you click Submit). The AI work runs on your own API key (Gemini or Claude) or on the coding agent you already use, with no key.
 
 ## Quick start
 
+You need [uv](https://docs.astral.sh/uv/) and Google Chrome (only for filling forms).
+
+**With a coding agent (Claude Code, Codex, Copilot, Cursor, Gemini CLI): no terminal needed.**
+
+```bash
+git clone https://github.com/yuvraj-kumar-dev/kestrel
+```
+
+Open the folder in your agent and type `/kestrel-setup`. The agent installs kestrel, reads your CV, asks in chat which roles to leave out, your preferences, the answers forms keep asking (notice period, expected pay...), and which companies to watch (starter lists for India tech and AI companies, or ones you name), then finds your first shortlist. After that: `/kestrel-cycle`, or ask in plain words ("score them", "prepare #12", "apply to #12").
+
+**In a terminal:**
+
 ```bash
 uv sync
-uv run kestrel init                 # creates kestrel.yaml and data/profile/master.yaml
-# edit data/profile/master.yaml -> preferences (titles, locations, ...)
-uv run kestrel watch find Stripe Linear "Hugging Face"   # find each company's ATS board
-uv run kestrel watch add greenhouse:airbnb lever:palantir ashby:ramp
-uv run kestrel discover             # fetch boards, store, apply filters
-uv run kestrel jobs                 # shortlisted jobs
-uv run kestrel show 42              # full posting
-uv run kestrel stats                # counts and top filter reasons
+uv run kestrel init                         # kestrel.yaml and data/profile/master.yaml
+uv run kestrel setup --resume path/to/cv.pdf   # reads your CV into facts, asks preferences
+uv run kestrel watch starter india-tech --yes  # or: watch find Stripe Linear "Hugging Face"
+uv run kestrel discover                     # fetch boards, store, apply filters
+uv run kestrel jobs                         # shortlisted jobs
+uv run kestrel score --top 20               # best matches; then draft N, answers N, review, apply N
 ```
+
+`kestrel prefs` shows your preferences and `kestrel prefs set locations "Bengaluru, Remote" seniority_max junior` changes them; `kestrel profile blocks` / `profile drop <id>` leave a role or project off your resumes (a backup of the profile is kept).
 
 ### Finding a company's board
 
@@ -184,6 +196,7 @@ It also installs slash commands for each agent (`.claude/commands`, `.gemini/com
 
 | Slash command | Does |
 |---|---|
+| `/kestrel-setup` | first run in chat: install, read your CV, preferences, answer bank, companies, first find |
 | `/kestrel-find [text]` | discover, then the shortlist table |
 | `/kestrel-score [n]` | score up to n jobs (20), then the score table |
 | `/kestrel-why <#>` | requirement-by-requirement evidence |

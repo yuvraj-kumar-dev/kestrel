@@ -28,6 +28,15 @@ folder.
 6. One step at a time for anything that costs money, quota or many agent tasks (`score`, `draft`,
    `answers`): say how many jobs it will touch before running it on more than 5.
 
+## First-time setup
+
+"Set me up", or a workspace with no `kestrel.yaml` or an empty profile: follow /kestrel-setup. It
+runs `uv sync`, `init` and `agent init`, reads the CV with `setup --resume <path> --yes`, asks in
+chat which roles to leave out (`profile blocks --json`, `profile drop <ids>`), the preferences
+(`prefs set <key> <value> ...`, shown with `prefs --json`), the answer bank, and which companies
+to watch (`watch starter [name] --yes`, `watch find "<Company>" --yes`), then runs the first find.
+Ask before installing uv. Save only what the CV says or what the user told you.
+
 ## The cycle
 
 | Step | User says something like | Run | Then show |
@@ -123,7 +132,7 @@ answer this", or "set answer_bank.salary_expectation").
 ## Slash commands
 
 The same steps are installed as slash commands (Claude Code, Gemini CLI, Copilot and Cursor;
-Codex as `/prompts:kestrel-*`): `/kestrel-find`, `/kestrel-score [n]`, `/kestrel-why <#>`,
+Codex as `/prompts:kestrel-*`): `/kestrel-setup`, `/kestrel-find`, `/kestrel-score [n]`, `/kestrel-why <#>`,
 `/kestrel-gaps`, `/kestrel-resume <#>`, `/kestrel-prepare <#>`, `/kestrel-review`, `/kestrel-tasks`, `/kestrel-use [agent|api]`, `/kestrel-bank`,
 `/kestrel-apply <#>`, `/kestrel-status`, `/kestrel-outcome <#> <result>`, `/kestrel-cycle`.
 A plain-language request and its slash command do the same thing.

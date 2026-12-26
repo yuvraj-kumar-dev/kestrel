@@ -24,6 +24,33 @@ RULES = ("Follow the kestrel playbook (AGENTS.md): never approve or submit, neve
          "step in one line.")
 
 COMMANDS = [
+    Command("setup", "First-time setup in chat: install, read your CV, preferences, answer bank, companies", "", """\
+Set kestrel up for the user from this chat, one step at a time, showing a short result after each.
+1. Tools: run `uv --version`. If uv is missing, say kestrel needs it and ask before installing it with
+   the official installer (Windows PowerShell: `powershell -ExecutionPolicy ByPass -c "irm
+   https://astral.sh/uv/install.ps1 | iex"`; macOS/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`);
+   install only after they say yes. Mention Google Chrome is needed later, only for filling forms.
+2. Install: run `uv sync`, then `{RUN} init` if `kestrel.yaml` does not exist, then `{RUN} agent init`.
+   Run `{RUN} use` and say who does the AI work (you, the agent, unless they want their API key).
+3. CV: ask for the path to their CV (PDF, DOCX, Markdown or text). Run
+   `{RUN} setup --resume "<path>" --yes`. If it says tasks are waiting (exit code 3), answer them as in
+   /kestrel-tasks and run it again until it finishes. Report how many facts were read and any warnings.
+4. Roles and projects: run `{RUN} profile blocks --json`, show them as a table, and ask which (if any)
+   should stay off their resumes. Remove those with `{RUN} profile drop <ids>`.
+5. Preferences: ask in one message (numbered): job titles to look for; title words to exclude; cities
+   they can work in; home country (2 letters, e.g. IN); open to remote, and from which regions; highest
+   level (intern, junior, mid, senior, lead); minimum annual pay and currency, or none; do they need
+   visa sponsorship. Save their answers in one call, lists comma-separated, e.g.
+   `{RUN} prefs set title_include "ml engineer, ai engineer" locations "Bengaluru, Gurugram" home_country IN
+   remote_ok yes remote_regions IN seniority_max junior needs_sponsorship no`. Show `{RUN} prefs`.
+6. Answer bank: do /kestrel-bank (fill from the CV, ask what is missing, save their words).
+7. Companies: run `{RUN} watch starter` and offer those lists; also ask for companies they want. Add a
+   list with `{RUN} watch starter <name> --yes` and each named company with
+   `{RUN} watch find "<Company>" --yes` (only companies the user named).
+8. First search: do /kestrel-find.
+End with a table: CV facts | roles and projects kept | preferences set | answer bank filled/missing |
+boards watched | jobs shortlisted, and suggest /kestrel-score. Never invent a fact, a preference or an
+answer: everything saved is from their CV or their own words."""),
     Command("find", "Find new jobs on the watched boards and show the shortlist", "[search text]", """\
 Run `{RUN} discover`. Report the counts it prints (new jobs, shortlisted) in one line.
 Then run `{RUN} jobs -s shortlisted --json` and show the **Shortlist** table (experience asked,

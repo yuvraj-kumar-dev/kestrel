@@ -16,7 +16,7 @@ import typer
 import yaml
 from rich.table import Table
 
-from kestrel.cli import _open, app, console
+from kestrel.cli import _open, app, console, profile_app, watch_app
 from kestrel.models import Stage
 from kestrel.profile import Profile, validate_profile
 
@@ -1377,3 +1377,201 @@ def bank_ask(ref: str = typer.Argument(..., help="Job #: ask its questions that 
                       (" (approve again on the review page)" if n else ""), highlight=False)
     finally:
         store.close()
+
+
+# ---- preferences, profile blocks and starter boards (so setup runs from an agent's chat) -------------
+
+prefs_app = typer.Typer(help="Your job preferences (the filters), without editing master.yaml by hand.",
+                        invoke_without_command=True)
+app.add_typer(prefs_app, name="prefs")
+
+_LIST_HINT = "comma-separated"
+
+
+def _pref_fields() -> dict:
+    from kestrel.models import Preferences
+
+    return Preferences.model_fields
+
+
+def _pref_value(key: str, raw: str):
+    """Turn what the user said into the field's type: lists from commas, yes/no, whole numbers, none."""
+    import types
+    import typing
+
+    field = _pref_fields()[key]
+    text = raw.strip()
+    ann = field.annotation
+    optional = typing.get_origin(ann) in (typing.Union, types.UnionType)
+    args = typing.get_args(ann) if optional else ()
+    kind = next((a for a in args if a is not type(None)), str) if optional else ann
+    if text.lower() in ("", "none", "null", "-", "any") and type(None) in args:
+        return None
+    if typing.get_origin(kind) is list or kind is list:
+        return [x.strip() for x in text.split(",") if x.strip()]
+    if kind is bool:
+        if text.lower() in ("yes", "y", "true", "1", "on"):
+            return True
+        if text.lower() in ("no", "n", "false", "0", "off"):
+            return False
+        raise ValueError(f"{key}: say yes or no")
+    if kind is int:
+        digits = text.replace(",", "").replace("_", "")
+        if not digits.isdigit():
+            raise ValueError(f"{key}: a whole number, e.g. 1200000 (annual, no 'LPA')")
+        return int(digits)
+    return text.lower() if key.startswith("seniority") else text
+
+
+@prefs_app.callback()
+def prefs_show(ctx: typer.Context, as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")):
+    """Show your preferences: what each filter is set to."""
+    if ctx.invoked_subcommand:
+        return
+    from kestrel import bank as B
+
+    ws, store = _open()
+    store.close()
+    prefs = B.load(ws.profile_path).get("preferences") or {}
+    rows = [{"key": k, "value": prefs.get(k, f.default if f.default is not None else None),
+             "type": _LIST_HINT if "list" in str(f.annotation) else str(f.annotation).replace("typing.", "")}
+            for k, f in _pref_fields().items()]
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1, default=str))
+        return
+    t = Table(box=None)
+    for c in ("Key", "Value"):
+        t.add_column(c, overflow="fold")
+    for r in rows:
+        v = ", ".join(r["value"]) if isinstance(r["value"], list) else r["value"]
+        t.add_row(r["key"], "[dim]-[/dim]" if v in (None, "", []) else str(v))
+    console.print(t)
+
+
+@prefs_app.command("set")
+def prefs_set(pairs: list[str] = typer.Argument(..., help='key value [key value ...], e.g. title_include '
+                                                          '"ml engineer, ai engineer" seniority_max junior')):
+    """Set preferences. Lists are comma-separated; yes/no for switches; 'none' clears one."""
+    from pydantic import ValidationError
+
+    from kestrel import bank as B
+    from kestrel.models import Preferences
+
+    if len(pairs) % 2:
+        console.print("Give key value pairs, e.g. `kestrel prefs set seniority_max junior`.")
+        raise typer.Exit(2)
+    ws, store = _open()
+    store.close()
+    data = B.load(ws.profile_path)
+    prefs = dict(data.get("preferences") or {})
+    fields = _pref_fields()
+    for key, raw in zip(pairs[::2], pairs[1::2], strict=True):
+        if key not in fields:
+            console.print(f"[red]unknown preference {key}[/red]; one of: {', '.join(fields)}")
+            raise typer.Exit(2)
+        try:
+            prefs[key] = _pref_value(key, raw)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(2) from None
+    try:
+        Preferences(**prefs)
+    except ValidationError as exc:
+        console.print(f"[red]not saved:[/red] {exc.errors()[0]['loc'][0]}: {exc.errors()[0]['msg']}")
+        raise typer.Exit(2) from None
+    data["preferences"] = prefs
+    B.save(ws.profile_path, data)
+    console.print(f"saved {', '.join(pairs[::2])}. `kestrel filter` re-applies them to stored jobs.", highlight=False)
+
+
+def _blocks(data: dict) -> list[dict]:
+    out = []
+    for r in data.get("experience") or []:
+        out.append({"id": r.get("id"), "kind": "role", "name": f"{r.get('title', '')}, {r.get('company', '')}",
+                    "dates": f"{r.get('start', '')} - {r.get('end', '')}", "facts": len(r.get("facts") or [])})
+    for p in data.get("projects") or []:
+        out.append({"id": p.get("id"), "kind": "project", "name": p.get("name", ""), "dates": "",
+                    "facts": len(p.get("facts") or [])})
+    return out
+
+
+@profile_app.command("blocks")
+def profile_blocks(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")):
+    """Your roles and projects (what the resume is built from), with ids for `kestrel profile drop`."""
+    from kestrel import bank as B
+
+    ws, store = _open()
+    store.close()
+    rows = _blocks(B.load(ws.profile_path))
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return
+    t = Table(box=None)
+    for c in ("Id", "Kind", "Name", "Dates", "Facts"):
+        t.add_column(c, overflow="fold")
+    for r in rows:
+        t.add_row(r["id"], r["kind"], r["name"], r["dates"], str(r["facts"]))
+    console.print(t)
+
+
+@profile_app.command("drop")
+def profile_drop(ids: list[str] = typer.Argument(..., help="Role or project ids from `kestrel profile blocks`.")):
+    """Remove roles or projects you do not want on resumes (a backup of master.yaml is kept)."""
+    from kestrel import bank as B
+
+    ws, store = _open()
+    store.close()
+    data = B.load(ws.profile_path)
+    known = {b["id"] for b in _blocks(data)}
+    bad = [i for i in ids if i not in known]
+    if bad:
+        console.print(f"[red]no such role or project: {', '.join(bad)}[/red] (see `kestrel profile blocks`)")
+        raise typer.Exit(2)
+    gone_facts = set()
+    for key in ("experience", "projects"):
+        keep = []
+        for b in data.get(key) or []:
+            if b.get("id") in ids:
+                gone_facts |= {f.get("id") for f in b.get("facts") or []}
+            else:
+                keep.append(b)
+        data[key] = keep
+    for s in data.get("skills") or []:  # skills no longer point at removed facts
+        if isinstance(s, dict) and s.get("evidence"):
+            s["evidence"] = [e for e in s["evidence"] if e not in gone_facts]
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    backup = ws.profile_path.with_name(f"master.{stamp}.bak.yaml")
+    backup.write_text(ws.profile_path.read_text(encoding="utf-8"), encoding="utf-8")
+    B.save(ws.profile_path, data)
+    report = validate_profile(data)
+    console.print(f"removed {', '.join(ids)} ({len(gone_facts)} facts); backup: {backup.name}"
+                  + ("" if report.ok else f"; [red]profile now has errors[/red]: {report.errors[:2]}"), highlight=False)
+
+
+@watch_app.command("starter")
+def watch_starter(name: str = typer.Argument(None, help="A starter list: india-tech or ai-global."),
+                  yes: bool = typer.Option(False, "--yes", "-y", help="Add it without asking.")):
+    """Starter watchlists of company job boards; omit the name to see them."""
+    from kestrel.starters import STARTERS
+
+    ws, store = _open()
+    store.close()
+    if not name:
+        for k, (desc, boards) in STARTERS.items():
+            console.print(f"[bold]{k}[/bold] ({len(boards)} boards): {desc}", highlight=False)
+        console.print("Add one with `kestrel watch starter <name> --yes`.")
+        return
+    if name not in STARTERS:
+        console.print(f"[red]no starter {name}[/red]; one of: {', '.join(STARTERS)}")
+        raise typer.Exit(2)
+    desc, boards = STARTERS[name]
+    current = ws.watchlist
+    have = {r.partition("=")[0] for r in current}
+    new = [b for b in boards if b.partition("=")[0] not in have]
+    if not yes:
+        console.print(f"{name}: {desc}\nwould add {len(new)} board(s): {', '.join(new)}", highlight=False)
+        if not new or not typer.confirm("Add them?", default=True):
+            return
+    ws.config.setdefault("sources", {})["watchlist"] = current + new
+    ws.save_config()
+    console.print(f"added {len(new)} board(s); watchlist now has {len(current) + len(new)}.")
