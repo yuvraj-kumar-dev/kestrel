@@ -266,6 +266,28 @@ def _v13_approvals(db: sqlite3.Connection):
     """)
 
 
+def _v14_agent_tasks(db: sqlite3.Connection):
+    """Agent mode: LLM tasks queued for the coding agent driving kestrel (llm/tasks.py)."""
+    _script(db, """
+    CREATE TABLE agent_tasks (
+        id TEXT PRIMARY KEY,
+        key TEXT NOT NULL,
+        purpose TEXT,
+        prompt_name TEXT NOT NULL,
+        prompt_version INTEGER,
+        tier TEXT,
+        job_id TEXT,
+        schema_name TEXT NOT NULL,
+        packet_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        error TEXT,
+        created_at TEXT NOT NULL,
+        answered_at TEXT
+    );
+    CREATE INDEX agent_tasks_status ON agent_tasks(status, created_at);
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -280,6 +302,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v11_incremental,
     _v12_stage2,
     _v13_approvals,
+    _v14_agent_tasks,
 ]
 
 LATEST = len(MIGRATIONS)

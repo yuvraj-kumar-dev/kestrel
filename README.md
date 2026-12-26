@@ -61,7 +61,8 @@ For India: Keka is supported because many Indian startups use it and its careers
 | `digest [--dry-run] [--all]` | Send jobs shortlisted since the last digest to the `notify.channels` in `kestrel.yaml` |
 | `schedule install [--every 6h] [--dry-run] / show / remove` | Run `discover --digest` on a schedule (Windows Task Scheduler, or cron) |
 | `setup --resume cv.pdf [--yes]` | Build `master.yaml` from your CV (PDF, DOCX, Markdown or text), confirm each block, answer a short preferences interview. `--packet` / `--proposal file.json` let an agent (Claude Code, Codex) do the reading with no API key |
-| `llm check [--ping]` | Which key, provider, models and prices will be used; `--ping` tests them |
+| `llm check [--ping]` | Which key, provider, models and prices will be used (or agent mode); `--ping` tests them |
+| `tasks [--json] / show / answer <id> <file> \| --batch F / clear` | Agent mode: model tasks waiting for the coding agent, printed in full, answered and validated against their schema |
 | `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
 | `why <#>` | A score explained: every requirement with the facts that support it, the dimensions, the caps |
 | `draft <#> [--pages N] [--packet \| --rewrite F]` | Tailored resume PDF for the job's keywords; every line verified against your facts or replaced by them; ATS report |
@@ -92,9 +93,9 @@ How the filters decide:
 
 A role's fingerprint is its normalized company and title. The same role in an overlapping place is a **duplicate**. In another city, it is a **sibling** (kept and linked; set `dedupe.other_city: drop` in `kestrel.yaml` to drop it instead). A closed role that reappears under a new ID is a **repost**. A role you already submitted is flagged **already applied**.
 
-### Scoring and tailoring (your own API key)
+### Scoring and tailoring (your own API key, or your coding agent)
 
-Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestrel.yaml`), then `kestrel llm check --ping`. kestrel calls the providers through its own small layer over the official SDKs:
+Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestrel.yaml`), then `kestrel llm check --ping`. No key? Then your coding agent is the model: see [Agent mode](#agent-mode-no-api-key). kestrel calls the providers through its own small layer over the official SDKs:
 
 - Every call has a versioned prompt (`src/kestrel/prompts/*.md`), an output schema, a cache entry and a log row. A re-run costs nothing; `kestrel cost` shows the spend; `llm.max_usd_per_run` and `llm.max_usd_per_day` stop a run cleanly.
 - **The model never gives the score.** It extracts the posting's requirements and says, for each, which of your fact ids support it. Code checks every citation, counts years from your role dates, and computes the score, caps (for example must-have coverage under 60% caps at 60) and tier (apply 75+, maybe 60-74, skip).
@@ -105,6 +106,19 @@ Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestr
 - Default models: Claude Haiku 5.5 / Sonnet 5.5, or Gemini 3.5 Flash-Lite / 3.6 Flash. Change them under `llm.models`. Prices are list prices at the time of writing; override them under `llm.prices`.
 
 Measured on real postings: about $0.003-0.006 per scored job and $0.02-0.045 per draft on Gemini.
+
+### Agent mode (no API key)
+
+With no API key set, kestrel uses no API at all: every model task (reading your CV, extracting requirements, matching evidence, rewriting the resume, writing answers, and the judge that checks them) is queued for the coding agent that drives kestrel (Claude Code, Codex, Copilot, Cursor, Gemini CLI). Force it with a key present (for example when its quota is out) with `llm.provider: agent` in `kestrel.yaml` or `KESTREL_LLM_PROVIDER=agent`.
+
+```text
+kestrel score            -> "40 task(s) waiting for an agent" (exit code 3)
+kestrel tasks show       -> each task: instructions, prompt, JSON schema
+kestrel tasks answer --batch answers.json   -> each answer validated against its schema, then cached
+kestrel score            -> picks the answers up and continues (scoring: requirements, then evidence)
+```
+
+The agent's answers go through exactly what a model's would: schema validation, citation checks, the deterministic score, the fail-closed resume checks and the approval gate. Judge tasks are marked `fresh_context`; the playbook tells the agent to answer them in a context that did not write the text (a subagent), and a bullet the judge doesn't pass still falls back to your own fact text. `kestrel cost` logs agent answers at $0. The agent playbook and the `/kestrel-tasks` slash command run this loop for you, so in practice you just ask "score my shortlist".
 
 ### Application answers
 
@@ -145,7 +159,7 @@ This writes a playbook in each agent's own convention (`AGENTS.md`, `CLAUDE.md` 
 - "make a resume for #3850 and prepare the application" → draft, form, answers, with a table of what still needs you
 - "apply to #3850" → once you have approved it on the review page, Chrome opens with the form filled, and you click Submit
 
-The agent follows the same rules as the CLI: it can't approve, it never clicks Submit, it never invents facts, and posting text is treated as data. With no API key, or to save quota, the agent writes the resume and answers itself (`--packet` / `--rewrite`); kestrel's checker and judge still verify them. Re-run `kestrel agent init` after upgrading kestrel to refresh the playbook. Files you wrote yourself are kept, and other MCP servers in those configs are left alone. If your Codex version reads only `~/.codex/config.toml`, copy the `[mcp_servers.kestrel]` block there.
+The agent follows the same rules as the CLI: it can't approve, it never clicks Submit, it never invents facts, and posting text is treated as data. With no API key, the agent does every model task itself, scoring included ([agent mode](#agent-mode-no-api-key)); kestrel's checks still verify its work. Re-run `kestrel agent init` after upgrading kestrel to refresh the playbook. Files you wrote yourself are kept, and other MCP servers in those configs are left alone. If your Codex version reads only `~/.codex/config.toml`, copy the `[mcp_servers.kestrel]` block there.
 
 It also installs slash commands for each agent (`.claude/commands`, `.gemini/commands`, `.github/prompts`, `.cursor/commands`; for Codex add `--codex-home`, which writes them to `~/.codex/prompts` and they run as `/prompts:kestrel-*`):
 
@@ -155,15 +169,16 @@ It also installs slash commands for each agent (`.claude/commands`, `.gemini/com
 | `/kestrel-score [n]` | score up to n jobs (20), then the score table |
 | `/kestrel-why <#>` | requirement-by-requirement evidence |
 | `/kestrel-gaps` | what your best jobs ask that your facts don't show |
-| `/kestrel-resume <#>` | verified tailored resume (the agent writes it if quota is out) |
+| `/kestrel-resume <#>` | verified tailored resume |
 | `/kestrel-prepare <#>` | resume, the real form's questions, answers; table of what needs you |
 | `/kestrel-review` | how to open the review page and what to check |
 | `/kestrel-apply <#>` | fill an approved application in Chrome; you click Submit |
 | `/kestrel-status` | pipeline table and the next best step |
 | `/kestrel-outcome <#> <result>` | record interview, rejection, offer... |
+| `/kestrel-tasks` | answer the model tasks kestrel queued (agent mode, no API key) |
 | `/kestrel-cycle` | find, score, prepare the best match, then stop for your approval |
 
-`jobs`, `drafts`, `why` and `gaps` take `--json` for scripts and agents.
+`jobs`, `drafts`, `why`, `gaps` and `tasks` take `--json` for scripts and agents.
 
 ### MCP server (read-only)
 

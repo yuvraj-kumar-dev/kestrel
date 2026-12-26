@@ -45,6 +45,21 @@ def _llm_fail(exc) -> None:
     raise typer.Exit(1)
 
 
+AGENT_WAIT_EXIT = 3  # agent mode: tasks are queued; answer them, then run the same command again
+
+
+def _agent_wait(gw, again: str, stop: bool = True) -> None:
+    """Agent mode: say what is waiting and how to continue; exit 3 so a driving agent can tell."""
+    n = len(gw.waiting)
+    if not n:
+        return
+    console.print(f"[yellow]{n} task(s) waiting for an agent[/yellow] (no API key is used: llm provider is agent). "
+                  f"Answer them with `kestrel tasks show --json` and `kestrel tasks answer`, then run "
+                  f"`kestrel {again}` again.", highlight=False)
+    if stop:
+        raise typer.Exit(AGENT_WAIT_EXIT)
+
+
 # ---- setup ----------------------------------------------------------------------------------
 
 def _show_block(kind: str, head: str, facts: list) -> None:
@@ -94,7 +109,7 @@ def setup(
 ):
     """Build master.yaml from your CV. Contact details stay local; every fact is checked against the CV."""
     from kestrel import onboard
-    from kestrel.llm import LLMError
+    from kestrel.llm import LLMError, NeedsAgent
 
     ws, store = _open()
     text = onboard.extract_text(resume)
@@ -110,6 +125,9 @@ def setup(
         with console.status("Reading your CV...") if console.is_terminal else _null():
             try:
                 prop = gw.run(task, onboard.ProfileProposal)
+            except NeedsAgent:
+                store.close()
+                _agent_wait(gw, f"setup -r {resume}")
             except LLMError as exc:
                 _llm_fail(f"{exc}\nOr let an agent write the proposal: `kestrel setup -r {resume} --packet`, "
                           "then `--proposal file.json`.")
@@ -178,7 +196,7 @@ def score(
 ):
     """Score shortlisted jobs: requirements, evidence from your facts, and a score computed in code."""
     from kestrel import pipeline
-    from kestrel.llm import BudgetExceeded, LLMError
+    from kestrel.llm import BudgetExceeded, LLMError, NeedsAgent
     from kestrel.score import profile_hash, rank, save_score, score_job
 
     ws, store = _open()
@@ -211,6 +229,8 @@ def score(
         except BudgetExceeded as exc:
             console.print(f"[yellow]stopped: {exc}[/yellow]")
             break
+        except NeedsAgent:
+            continue  # queued; the next run picks the answer up from the cache
         except LLMError as exc:
             console.print(f"[red]#{r['num']} failed:[/red] {exc}", highlight=False)
             continue
@@ -228,6 +248,7 @@ def score(
     console.print(f"scored {len(results)}; {gw.calls} model call(s), {gw.cache_hits} from cache, "
                   f"${gw.spent:.4f}. `kestrel why <#>` explains a score.")
     store.close()
+    _agent_wait(gw, f"score --top {top}" + (" --rescore" if rescore else ""))
 
 
 def _score_row(store, ref: str):
@@ -299,7 +320,7 @@ def draft(
 ):
     """Write a tailored resume PDF. Every bullet is verified against your facts or replaced by them."""
     from kestrel.draft import Rewrite, make_draft
-    from kestrel.llm import LLMError
+    from kestrel.llm import LLMError, NeedsAgent
 
     ws, store = _open()
     profile = _profile_or_exit(ws)
@@ -313,6 +334,10 @@ def draft(
             given = Rewrite.model_validate_json(rewrite.read_text(encoding="utf-8")) if rewrite else None
             report = make_draft(gw, store.db, dict(job), data, profile, ws.data_dir / "drafts", pages,
                                 rewrite=given, author=agent, packet_only=packet)
+    except NeedsAgent:
+        store.close()
+        _agent_wait(gw, f"draft {ref}" + (f" --pages {pages}" if pages else "")
+                    + (f" --rewrite {rewrite} --agent {agent}" if rewrite else ""))
     except LLMError as exc:
         _llm_fail(exc)
     if packet:
@@ -396,6 +421,12 @@ def llm_check(ping: bool = typer.Option(False, help="Make one tiny call to confi
     except LLMError as exc:
         _llm_fail(exc)
     console.print(f"provider: [bold]{provider}[/bold] (llm.provider: {s.provider})")
+    if provider == "agent":
+        console.print("agent mode: no API is called and nothing is spent. Commands queue their model tasks for "
+                      "the coding agent driving kestrel; it answers them with `kestrel tasks`. Set an API key, "
+                      "or llm.provider, to use a model instead.")
+        store.close()
+        return
     for tier in ("cheap", "strong", "judge"):
         m = s.model(provider, tier)
         price = s.price(m)
@@ -462,7 +493,7 @@ def answers(
     """Answer an application form: bank and profile first, verified free text last; flags what only you know."""
     from kestrel import answers as A
     from kestrel.http import RetryingClient
-    from kestrel.llm import LLMError
+    from kestrel.llm import LLMError, NeedsAgent
 
     ws, store = _open()
     profile = _profile_or_exit(ws)
@@ -498,6 +529,10 @@ def answers(
         with console.status("Answering...") if console.is_terminal else _null():
             report = A.make_answers(gw, job, data, profile, qs, ws.data_dir / "drafts", pdf[0] if pdf else "",
                                     written=given, author=agent if written else "", packet_only=packet)
+    except NeedsAgent:
+        store.close()
+        _agent_wait(gw, f"answers {ref}" + (f" --questions {questions}" if questions else "")
+                    + (f" --written {written} --agent {agent}" if written else ""))
     except LLMError as exc:
         _llm_fail(f"{exc}\nOr let an agent write them: `kestrel answers {ref} --packet`, then --written file.json.")
     if packet:
@@ -868,3 +903,111 @@ def agent_init(force: bool = typer.Option(False, help="Replace playbook files yo
                   "/kestrel-prepare <#>, /kestrel-apply <#>, /kestrel-status, /kestrel-cycle. "
                   "Approval and Submit stay with you." + ("" if codex_home else
                   " (Codex: add --codex-home to install them as /prompts:kestrel-*.)"))
+
+
+# ---- agent tasks ------------------------------------------------------------------------------------
+
+tasks_app = typer.Typer(help="Agent mode: model tasks waiting for the coding agent that drives kestrel (no API key).",
+                        invoke_without_command=True)
+app.add_typer(tasks_app, name="tasks")
+
+
+@tasks_app.callback()
+def tasks_list(ctx: typer.Context, purpose: str = typer.Option(None, help="Only extract, match, draft, verify, "
+                                                                         "answers or onboard tasks."),
+               as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")):
+    """List the tasks waiting for an agent."""
+    if ctx.invoked_subcommand:
+        return
+    from kestrel.llm import tasks as T
+
+    _, store = _open()
+    rows = T.pending(store.db, purpose)
+    store.close()
+    if as_json:
+        print(json.dumps([{"id": r["id"], "purpose": r["purpose"], "fresh_context": r["tier"] == "judge",
+                           "job": f"#{r['num']} {r['company']}: {r['title']}" if r["num"] else None,
+                           "previous_error": r["error"]} for r in rows], ensure_ascii=False, indent=1))
+        return
+    if not rows:
+        console.print("No tasks waiting.")
+        return
+    t = Table(box=None)
+    for c in ("Id", "Purpose", "Job", "Note"):
+        t.add_column(c, overflow="fold")
+    for r in rows:
+        note = "judge: answer in a fresh context" if r["tier"] == "judge" else ""
+        if r["error"]:
+            note = (note + "; " if note else "") + "last answer was invalid"
+        t.add_row(r["id"], r["purpose"], f"#{r['num']} {r['company']}: {r['title']}" if r["num"] else "", note)
+    console.print(t)
+    console.print(f"{len(rows)} waiting. `kestrel tasks show --json` prints them in full; `kestrel tasks answer "
+                  "<id> <file>` or `--batch <file>` posts the answers.")
+
+
+@tasks_app.command("show")
+def tasks_show(ids: list[str] = typer.Argument(None, help="Task ids (default: all waiting)."),
+               purpose: str = typer.Option(None, help="Only tasks with this purpose."),
+               limit: int = typer.Option(None, help="At most this many."),
+               as_json: bool = typer.Option(True, "--json/--text", help="JSON (default) or readable text.")):
+    """Print waiting tasks in full: instructions, prompt, JSON schema."""
+    from kestrel.llm import tasks as T
+
+    _, store = _open()
+    items = T.show(store.db, ids or None, purpose, limit)
+    store.close()
+    if as_json:
+        print(json.dumps(items, ensure_ascii=False, indent=1))
+        return
+    for it in items:
+        console.print(f"[bold]task {it['id']}[/bold] {it['purpose']} {it['job'] or ''}", highlight=False)
+        console.print(it["instructions"], highlight=False, markup=False)
+        console.print(f"--- system ---\n{it['system']}\n--- user ---\n{it['user']}\n--- schema {it['schema_name']} "
+                      f"---\n{json.dumps(it['schema'])}\n", highlight=False, markup=False)
+
+
+def _read_arg(path: str) -> str:
+    import sys
+
+    return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+
+
+@tasks_app.command("answer")
+def tasks_answer(task: str = typer.Argument(None, help="Task id."),
+                 file: str = typer.Argument(None, help="JSON file with the answer ('-' reads stdin)."),
+                 batch: str = typer.Option(None, help='One file for many tasks: {"<id>": <answer>, ...} '
+                                                      '(or [{"id": ..., "output": ...}]).')):
+    """Post an agent's JSON answer. It is validated against the task's schema, then cached for the next run."""
+    from kestrel.llm import tasks as T
+
+    if batch:
+        raw = json.loads(_read_arg(batch))
+        pairs = [(i["id"], i["output"]) for i in raw] if isinstance(raw, list) else list(raw.items())
+    elif task and file:
+        pairs = [(task, _read_arg(file))]
+    else:
+        console.print("Give a task id and a file, or --batch <file>.")
+        raise typer.Exit(2)
+    _, store = _open()
+    bad = 0
+    for tid, out in pairs:
+        ok, msg = T.answer(store.db, tid, out)
+        bad += not ok
+        console.print(f"[green]ok[/green] {msg}" if ok else f"[red]rejected[/red] {msg}", highlight=False)
+    left = len(T.pending(store.db))
+    store.close()
+    console.print(f"{len(pairs) - bad} accepted, {bad} rejected, {left} still waiting."
+                  + (" Run the command that queued them again." if not left else ""))
+    if bad:
+        raise typer.Exit(1)
+
+
+@tasks_app.command("clear")
+def tasks_clear(answered: bool = typer.Option(False, "--answered", help="Only remove answered tasks.")):
+    """Remove queued tasks (answers already cached are kept)."""
+    from kestrel.llm import tasks as T
+
+    _, store = _open()
+    n = T.clear(store.db, answered)
+    store.close()
+    console.print(f"removed {n} task(s)")

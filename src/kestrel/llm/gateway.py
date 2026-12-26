@@ -9,11 +9,14 @@ key and a log row (docs/STAGE2_READINESS.md 5.1, Part 7 rule 2).
   at most twice, then the call fails (LLMError).
 - Cache: (model, prompt version, rendered prompt, schema) -> output. A re-run costs nothing.
 - Budget: llm.max_usd_per_run and llm.max_usd_per_day stop the run cleanly (BudgetExceeded).
+- Agent mode (llm.provider: agent, or auto with no API key): a cache miss queues the task for the
+  coding agent and raises NeedsAgent (llm/tasks.py). The agent's answer lands in the same cache.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -22,7 +25,8 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from kestrel.llm.base import BudgetExceeded, LLMError, NoProvider, Provider, TaskPacket, output_schema
+from kestrel.llm import tasks as agent_tasks
+from kestrel.llm.base import BudgetExceeded, LLMError, NeedsAgent, Provider, TaskPacket, output_schema
 from kestrel.llm.prompts import load_prompt
 from kestrel.llm.providers import DEFAULT_MODELS, PRICES, available, make_provider
 
@@ -32,7 +36,7 @@ MAX_REASKS = 2
 
 @dataclass
 class LLMSettings:
-    provider: str = "auto"  # auto | anthropic | gemini
+    provider: str = "auto"  # auto | anthropic | gemini | agent
     models: dict[str, dict[str, str]] = field(default_factory=dict)
     max_usd_per_run: float = 0.50
     max_usd_per_day: float = 2.00
@@ -42,7 +46,7 @@ class LLMSettings:
     def from_config(cls, config: dict) -> LLMSettings:
         raw = (config or {}).get("llm") or {}
         return cls(
-            provider=str(raw.get("provider") or "auto"),
+            provider=str(os.environ.get("KESTREL_LLM_PROVIDER") or raw.get("provider") or "auto").lower(),
             models={p: dict(v or {}) for p, v in (raw.get("models") or {}).items()},
             max_usd_per_run=float(raw.get("max_usd_per_run", 0.50)),
             max_usd_per_day=float(raw.get("max_usd_per_day", 2.00)),
@@ -53,11 +57,12 @@ class LLMSettings:
         if self.provider != "auto":
             return self.provider
         keys = available()
-        if not keys:
-            raise NoProvider("no LLM key: set ANTHROPIC_API_KEY or GEMINI_API_KEY (see `kestrel llm check`)")
-        return keys[0]
+        # no key: the coding agent driving kestrel answers the tasks (`kestrel tasks`)
+        return keys[0] if keys else agent_tasks.AGENT
 
     def model(self, provider: str, tier: str) -> str:
+        if provider == agent_tasks.AGENT:
+            return agent_tasks.AGENT
         chosen = {**DEFAULT_MODELS.get(provider, {}), **self.models.get(provider, {})}
         if tier not in chosen:
             raise LLMError(f"no {tier} model configured for {provider}")
@@ -83,6 +88,7 @@ class Gateway:
         self.spent = 0.0
         self.calls = 0
         self.cache_hits = 0
+        self.waiting: list[str] = []  # agent mode: ids of tasks queued this run
 
     @classmethod
     def from_workspace(cls, ws, store, provider: Provider | None = None) -> Gateway:
@@ -93,6 +99,10 @@ class Gateway:
         if not self._provider_name:
             self._provider_name = self.settings.resolve_provider()
         return self._provider_name
+
+    @property
+    def agent_mode(self) -> bool:
+        return self._provider is None and self.provider_name == agent_tasks.AGENT
 
     @property
     def provider(self) -> Provider:
@@ -110,6 +120,8 @@ class Gateway:
     def model_for(self, packet: TaskPacket) -> str:
         if self._provider is not None and self._provider_name == "fake":
             return f"fake-{packet.tier}"
+        if self.agent_mode:
+            return agent_tasks.AGENT
         return self.settings.model(self.provider_name, packet.tier)
 
     # ---- budget ----------------------------------------------------------------------------
@@ -140,17 +152,24 @@ class Gateway:
         model = self.model_for(packet)
         key = packet.key(model)
         hit = self.db.execute("SELECT output_json FROM llm_cache WHERE key = ?", (key,)).fetchone()
+        error = ""
         if hit:
             try:
                 result = out.model_validate_json(hit[0])
                 self.cache_hits += 1
                 self._log(packet, model, cached=True)
                 return result
-            except ValidationError:
-                pass  # schema changed since: ask again
+            except ValidationError as exc:  # schema changed since: ask again
+                error = str(exc)[:1500]
+        if self.agent_mode:
+            if hit:
+                self.db.execute("DELETE FROM llm_cache WHERE key = ?", (key,))
+            tid = agent_tasks.queue(self.db, packet, key, error)
+            if tid not in self.waiting:
+                self.waiting.append(tid)
+            raise NeedsAgent(tid, packet)
         self._check_budget()
         user, attempts, in_tok, out_tok, started = packet.user, 0, 0, 0, time.perf_counter()
-        error = ""
         while attempts <= MAX_REASKS:
             attempts += 1
             try:

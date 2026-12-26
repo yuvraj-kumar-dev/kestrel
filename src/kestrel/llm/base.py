@@ -23,6 +23,16 @@ class BudgetExceeded(LLMError):
     pass
 
 
+class NeedsAgent(Exception):  # noqa: N818 - not an LLMError on purpose: `except LLMError` must not swallow it
+    """Agent mode: the task is queued for the agent driving kestrel (`kestrel tasks`); run the command again
+    once it is answered. Raised instead of calling an API when llm.provider is `agent` (or there is no key)."""
+
+    def __init__(self, task_id: str, packet: TaskPacket):
+        super().__init__(f"task {task_id} ({packet.prompt_name}) is waiting for an agent")
+        self.task_id = task_id
+        self.packet = packet
+
+
 @dataclass
 class Reply:
     text: str
