@@ -72,7 +72,7 @@ For India: Keka is supported because many Indian startups use it and its careers
 | `mcp` | Run the read-only MCP server (stdio) so an agent can list jobs and read scores, drafts and answers. It cannot apply, approve or edit |
 | `drafts` | Drafted jobs with resume version, answers and approval state |
 | `form <#>` | Read the hosted application form's real questions (headless; nothing is typed). `answers` then uses them |
-| `review [<#>] [--text]` | Open the local review page: resume, checks against your facts, editable answers; approve, snooze or reject. `--text` prints one job in the terminal |
+| `review [<#>] [--text] [--until-decided]` | Open the local review page: resume, checks against your facts, editable answers; approve, snooze or reject. `--text` prints one job in the terminal; `--until-decided` closes the page once you decide on that job (how an agent runs it for you) |
 | `apply <#> [--dry-run] [--wait 20]` | Fill the approved application in Chrome and wait while **you** check it and click Submit; saves a screenshot and a receipt and marks the job submitted |
 | `applied <#>...` | Record applications you submitted yourself (counts toward the weekly cap and company limits) |
 | `cost [--days 30]` | LLM spend by purpose and model |
@@ -152,7 +152,9 @@ kestrel apply 3880          # Chrome opens the form, filled; you click Submit
 - **Approval is bound to content.** It records a hash of the exact resume PDF and answer values. A new draft version or an edited answer voids it; `apply` refuses until you approve again. Approval is only possible on the review page: it is not an MCP tool and has no CLI flag, so an agent cannot approve its own work.
 - **The review page** runs on 127.0.0.1 only, and only the link kestrel prints works (it carries a one-time token). It shows the PDF, each bullet with the facts it came from, the keyword report, the requirement matrix and the answers.
 - **kestrel never clicks Submit.** `apply` uses your installed Chrome with a separate kestrel profile (`data/browser`). It uploads the approved resume first (some ATSs parse it and overwrite fields), fills only fields with an approved answer, matched by their visible label, and saves a screenshot. Required fields with no approved answer are listed and left empty. CAPTCHAs are yours to solve, and it stops at login pages. When the confirmation page appears it saves a receipt in `data/applications/` and marks the job submitted. If you close the browser first, record it with `kestrel applied <#>`.
+- **Dropdowns are picked, not guessed.** For searchable dropdowns (Greenhouse's react-select and similar) kestrel types the answer, then shorter forms of it, clicks the option that matches and checks the field shows it. If no option matches, the field is cleared and listed for you, never counted as filled.
 - Works with Lever, Ashby, Greenhouse and Keka forms. Workday and Indeed stay manual.
+- **From an agent, no terminal needed.** `/kestrel-review <#>` and `/kestrel-apply <#>` make the agent run these for you in the background: it opens the review page and gives you the link (the command ends when you decide), runs the dry run and reports what it filled, then opens Chrome with the form filled and tells you what is left. The Approve and Submit clicks, and any CAPTCHA, stay yours.
 
 ### Drive it from an agent (Claude Code, Codex, Copilot, Cursor, Gemini CLI)
 
@@ -180,8 +182,8 @@ It also installs slash commands for each agent (`.claude/commands`, `.gemini/com
 | `/kestrel-gaps` | what your best jobs ask that your facts don't show |
 | `/kestrel-resume <#>` | verified tailored resume |
 | `/kestrel-prepare <#>` | resume, the real form's questions, answers; table of what needs you |
-| `/kestrel-review` | how to open the review page and what to check |
-| `/kestrel-apply <#>` | fill an approved application in Chrome; you click Submit |
+| `/kestrel-review <#>` | the agent opens the review page for you and waits for your decision |
+| `/kestrel-apply <#>` | the agent runs the dry run, then opens Chrome filled; you click Submit |
 | `/kestrel-status` | pipeline table and the next best step |
 | `/kestrel-outcome <#> <result>` | record interview, rejection, offer... |
 | `/kestrel-tasks` | answer the model tasks kestrel queued (agent mode, no API key) |

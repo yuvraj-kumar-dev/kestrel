@@ -144,12 +144,13 @@ EEO = re.compile(r"\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veter
                  r"pronoun\w*|transgender|lgbt\w*)\b", re.I)
 USER_ONLY = re.compile(r"\b(family|relative|related to|previously (worked|applied|employed)|ever (worked|applied|been)"
                        r"|criminal|convicted|background check|non-?compete|acknowledge|consent|agree|privacy|"
-                       r"certify|attest|referr\w*|who referred|how did you hear)\b", re.I)
+                       r"certify|attest|referr\w*|who referred|how did you hear|come to know|know about \w+ before|"
+                       r"heard (of|about)|one word|date month)\b", re.I)
 
 # answer_bank key -> label pattern; other keys match by their own words
 BANK_PATTERNS = {
-    "notice_period": r"notice period|when can you (start|join)|earliest (start|joining)|start date|availability to "
-                     r"(start|join)|join(ing)? date",
+    "notice_period": r"notice period|when can you (start|join)|earliest (start|joining)|availability to (start|join)|"
+                     r"start date(?! (month|year))|join(ing)? date",
     "sponsorship_required": r"sponsor|visa",
     "salary_expectation": r"salary|compensation|\bctc\b|pay expectation|expected (pay|package)",
     "current_salary": r"current (salary|ctc|compensation)",
@@ -167,8 +168,24 @@ PROFILE_PATTERNS: list[tuple[str, str]] = [
     (r"current (title|role|designation|position)", "current_title"),
     (r"years of (professional |relevant |work )?experience|how many years", "years"),
     (r"current location|where are you (based|located)|\bcity\b|\blocation\b", "location"),
+    # education dates on a form's education block (Greenhouse: "Start date year", "End date year")
+    (r"^start date year$|education start year|year of (joining|admission)", "edu_start_year"),
+    (r"^end date year$|graduation year|year of (graduation|passing)|passing year", "edu_end_year"),
+    (r"discipline|field of study|major|speciali[sz]ation|branch", "discipline"),
     (r"degree|highest (level of )?education", "degree"), (r"school|university|college", "school"),
 ]
+
+MISSING = {
+    "edu_start_year": "add your education's years to your profile (e.g. 2024 - 2028)",
+    "edu_end_year": "your profile has no end year for your degree; write it yourself",
+    "discipline": "write your field of study yourself (or add it to your degree, e.g. 'B.Tech, Computer Science')",
+}
+
+ONGOING = {"", "present", "current", "now", "ongoing", "till date", "to date"}
+
+
+def _years_of(text: str) -> list[str]:
+    return re.findall(r"\b(?:19|20)\d{2}\b", text or "")
 
 
 def _is_free_text(label: str) -> bool:
@@ -217,18 +234,27 @@ def bank_match(label: str, bank: dict[str, str | None]) -> str | None:
 
 def _profile_value(what: str, profile: Profile) -> str:
     me = profile.identity
-    current = profile.experience[0] if profile.experience else None
+    # the current role: the first one with no end date or "present" (a role that ended is not current)
+    current = next((r for r in profile.experience if (r.end or "").strip().lower() in ONGOING), None)
+    edu = profile.education[0] if profile.education else None
+    edu_years = _years_of(str(edu.year) if edu else "")
+    degree = edu.degree if edu else ""
     parts = me.name.split()
     return {
         "first_name": parts[0] if parts else "", "last_name": " ".join(parts[1:]), "name": me.name,
         "email": me.email, "phone": me.phone, "linkedin": me.links.linkedin, "github": me.links.github,
         "portfolio": me.links.portfolio or (me.links.other[0] if me.links.other else ""),
         "work_authorization": me.work_authorization, "location": me.location,
-        "current_company": current.company if current and not current.end else "",
-        "current_title": current.title if current and not current.end else "",
+        "current_company": current.company if current else "",
+        "current_title": current.title if current else "",
         "years": f"{experience_years(profile):g}" if profile.experience else "0",
-        "degree": profile.education[0].degree if profile.education else "",
-        "school": profile.education[0].school if profile.education else "",
+        "degree": degree,
+        "school": edu.school if edu else "",
+        # "B.Tech, Computer Science (AI & ML)" -> "Computer Science (AI & ML)"; no comma, no discipline
+        "discipline": degree.split(",", 1)[1].strip() if "," in degree else "",
+        "edu_start_year": edu_years[0] if edu_years else "",
+        # an ongoing degree ("2024 - present") has no end year to give
+        "edu_end_year": edu_years[1] if len(edu_years) > 1 else "",
     }.get(what, "")
 
 
@@ -291,7 +317,7 @@ def resolve(question: Question, profile: Profile, resume_pdf: str = "") -> Answe
                 value = _profile_value(what, profile)
                 if what == "work_authorization":
                     value = _yes_no(q, value)
-                return ans(value, "profile", note="" if value else f"add {what} to your profile")
+                return ans(value, "profile", note="" if value else MISSING.get(what, f"add {what} to your profile"))
         if q.kind in ("select", "multi"):
             return Answer(q.id, label, "", "none", "low", True, "only you can answer this")
     return None

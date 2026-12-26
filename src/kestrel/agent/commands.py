@@ -54,19 +54,25 @@ finishes."""),
     Command("prepare", "Prepare a full application: resume, the real form's questions, answers", "<job #>", """\
 For job {ARGS}: run `{RUN} draft {ARGS}` (answering any agent tasks), then `{RUN} form {ARGS}`, then
 `{RUN} answers {ARGS}`. Show the **Draft summary**, then the **Answers** table from the job's
-`answers.json`, with every answer that needs the user. Finish by asking the user to run
-`{RUN} review` and approve it (only they can)."""),
-    Command("review", "Open the review page to check and approve applications", "[job #]", """\
-Ask the user to run `{RUN} review {ARGS}` in their own terminal (it serves a local page until
-Ctrl+C) and open the link it prints. Tell them what to check: the PDF, bullets against their facts,
-answers marked "review", and required answers that are empty. Only they can approve. Then run
-`{RUN} drafts --json` and show the **Pipeline** table."""),
+`answers.json`, with every answer that needs the user. Then open the review page for them as in
+/kestrel-review (only they can approve)."""),
+    Command("review", "Open the review page to check and approve applications", "<job #>", """\
+Start `{RUN} review {ARGS} --until-decided` as a background (long-running) command; it opens the page
+in the user's browser and prints a link: give them the link. Tell them what to check: the PDF,
+bullets against their facts, answers marked "review" (save them on the page before approving), and
+required answers that are empty. Only they can click Approve. When the command ends it prints the
+decision; then run `{RUN} drafts --json` and show the **Pipeline** table. If you cannot run background
+commands, ask the user to run it in a terminal."""),
     Command("apply", "Fill an approved application in Chrome; you click Submit", "<job #>", """\
 Run `{RUN} drafts --json`. If job {ARGS} is not `"approval": "approved"`, stop and suggest
-`/kestrel-prepare {ARGS}` or `/kestrel-review`. Otherwise ask the user to run
-`{RUN} apply {ARGS} --dry-run` (fills the form, saves a screenshot, closes) and then
-`{RUN} apply {ARGS}` in their terminal: Chrome opens filled and they click Submit themselves.
-Report the result it prints. Never say it was submitted unless kestrel printed "submitted"."""),
+`/kestrel-review {ARGS}`. Otherwise run it for the user:
+1. `{RUN} apply {ARGS} --dry-run` (foreground): fills the form, saves a screenshot in
+   `data/applications/`, closes. Look at the screenshot if you can; report what was filled and left empty.
+2. `{RUN} apply {ARGS}` as a background (long-running) command: Chrome opens with the form filled.
+   Tell the user the required fields left for them, to solve any CAPTCHA, and to click Submit
+   themselves. You never click Submit, even if asked.
+3. When it ends, report what it printed. Say "submitted" only if kestrel printed "submitted".
+If you cannot run background commands, ask the user to run step 2 in a terminal."""),
     Command("status", "Where every application stands", "", """\
 Run `{RUN} drafts --json` and show the **Pipeline** table. Below it, list jobs scored 75+ that have
 no draft yet (`{RUN} jobs -s scored --json`), and suggest the next step for the best one."""),
@@ -92,7 +98,8 @@ key (GEMINI_API_KEY or ANTHROPIC_API_KEY in their environment; never ask them to
 2. Score the shortlist (say how many first) and show the scores table.
 3. Pick the best job tiered apply (or the best maybe if none) and confirm the choice with the user.
 4. Prepare it: draft, form, answers. Show the draft summary and the answers table.
-5. Stop. Ask the user to approve on the review page (`{RUN} review`), then use `/kestrel-apply <#>`."""),
+5. Open the review page for them as in /kestrel-review and wait for their decision. Once approved,
+   offer `/kestrel-apply <#>`."""),
 ]
 
 

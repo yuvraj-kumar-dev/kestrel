@@ -301,11 +301,11 @@ def fill(page, form: FormRead, answers: list[dict], resume: Path) -> FillReport:
                         raise
                     page.select_option(sel, label=close[0])
             elif f.kind == "combobox":
-                page.click(sel)
-                page.fill(sel, value)
-                page.wait_for_timeout(1200)
-                page.keyboard.press("ArrowDown")
-                page.keyboard.press("Enter")
+                picked, why = _combo(page, sel, value)
+                if picked is None:
+                    raise ValueError(f"{why} (left for you)")
+                if picked != value:
+                    rep.problems.append(f"{f.label}: picked '{picked}' for '{value}'; check it")
             elif f.kind in ("radio", "buttons", "multi"):
                 if not _pick(page, f.id, value, multi=f.kind == "multi"):
                     raise ValueError(f"'{value}' is not one of {f.options}")
@@ -321,6 +321,133 @@ def fill(page, form: FormRead, answers: list[dict], resume: Path) -> FillReport:
             if f.required:
                 rep.left_empty.append(f.label)
     return rep
+
+
+OPTION_SEL = '[role="option"], [id*="-option-"]'
+
+_SHOWN_JS = """([sel, want]) => {
+  const el = document.querySelector(sel); if (!el) return false;
+  const norm = s => (s || '').toLowerCase().replace(/\\s+/g, ' ').trim();
+  const w = norm(want);
+  if (norm(el.value) === w) return true;
+  let n = el;  // a select-like control shows the choice next to the input, not in it
+  for (let i = 0; i < 5 && n; i++, n = n.parentElement) {
+    if (norm(n.innerText).includes(w)) return true;
+    const sv = n.querySelector && n.querySelector('[class*="single-value"], [class*="singleValue"]');
+    const t = sv && norm(sv.innerText);
+    if (t && (w.includes(t) || t.includes(w))) return true;  // e.g. a phone country shown as "+91"
+  }
+  return false;
+}"""
+
+_STOP = {"of", "the", "and", "in", "at", "a", "an"}
+# a degree written one way and offered another way; only safe, same-meaning equivalents
+DEGREE_EQUIV = [(r"^\s*(b\.?\s?tech|b\.?\s?e\b|b\.?\s?sc|b\.?\s?s\b|b\.?\s?a\b|bachelor)", "Bachelor"),
+                (r"^\s*(m\.?\s?tech|m\.?\s?sc|m\.?\s?s\b|m\.?\s?e\b|master)", "Master"),
+                (r"^\s*(ph\.?\s?d|doctor of philosophy)", "Doctor of Philosophy")]
+
+
+def _toks(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower())) - _STOP
+
+
+def _queries(value: str) -> list[tuple[str, str]]:
+    """(what to type, what the option must match): the value, shorter forms of it, then equivalents."""
+    out = [value, value.split(",")[0], value.split("(")[0], " ".join(value.split()[:2]), value.split()[0]]
+    pairs = [(q.strip(), value) for q in out]
+    for pat, equiv in DEGREE_EQUIV:
+        if re.search(pat, value, re.I):
+            pairs.append((equiv, equiv))
+    seen, res = set(), []
+    for q, target in pairs:
+        if len(q) >= 3 and (q.lower(), target) not in seen:
+            seen.add((q.lower(), target))
+            res.append((q, target))
+    return res
+
+
+def _best_option(value: str, options: list[str]) -> tuple[int | None, str]:
+    """The one option that means `value`, or (None, why). Never guesses between several."""
+    v = _toks(value)
+    for i, o in enumerate(options):
+        if _toks(o) == v:
+            return i, ""
+    has_all = [i for i, o in enumerate(options) if v and v <= _toks(o)]  # "India" -> "India +91"
+    if len(has_all) == 1:
+        return has_all[0], ""
+    if len(has_all) > 1:
+        return None, "several options match: " + "; ".join(options[i] for i in has_all[:3])
+    inside = [i for i, o in enumerate(options) if _toks(o) and _toks(o) <= v]  # "Computer Science" in the value
+    if inside:
+        top = max(len(_toks(options[i])) for i in inside)
+        best = [i for i in inside if len(_toks(options[i])) == top]
+        if len(best) == 1:
+            return best[0], ""
+        return None, "several options match: " + "; ".join(options[i] for i in best[:3])
+    return None, ""
+
+
+def _visible_options(page) -> tuple[object, list[int], list[str]]:
+    loc = page.locator(OPTION_SEL)
+    idx = [i for i in range(loc.count()) if loc.nth(i).is_visible()]
+    return loc, idx, [loc.nth(i).inner_text().strip() for i in idx]
+
+
+def _focus(page, sel: str) -> None:
+    loc = page.locator(sel)
+    loc.scroll_into_view_if_needed(timeout=3000)
+    try:
+        loc.click(timeout=3000)
+    except Exception:  # noqa: BLE001 - a label or an open menu over the input: click through it
+        loc.click(force=True, timeout=3000)
+
+
+def _combo(page, sel: str, value: str, wait_ms: int = 4000) -> tuple[str | None, str]:
+    """Fill a searchable dropdown (react-select and similar): type, wait for the options (often
+    fetched as you type), click the single option that means the value, and check the control
+    shows it. Returns (text chosen, "") or (None, why). A free-text combobox that offers no
+    options keeps the typed value. Nothing picked: the field is cleared, never left looking filled."""
+    saw_options, why = False, ""
+    for q, target in _queries(value):
+        _focus(page, sel)
+        page.fill(sel, "")
+        page.locator(sel).press_sequentially(q, delay=30)
+        texts: list[str] = []
+        for _ in range(max(1, wait_ms // 250)):
+            loc, idx, texts = _visible_options(page)
+            if texts and not (len(texts) == 1 and re.search(r"no (options|results)|loading", texts[0], re.I)):
+                break
+            texts = []
+            page.wait_for_timeout(250)
+        if not texts:
+            continue
+        saw_options = True
+        i, reason = _best_option(target, texts)
+        why = reason or why
+        if i is None:
+            if reason:  # ambiguous: shorter searches only add more candidates
+                break
+            continue
+        loc, idx, _ = _visible_options(page)
+        loc.nth(idx[i]).click()
+        page.wait_for_timeout(300)
+        if page.evaluate(_SHOWN_JS, [sel, texts[i]]):
+            return texts[i], ""
+        why = f"clicked '{texts[i]}' but the field did not show it"
+    page.keyboard.press("Escape")
+    if not saw_options:  # a free-text combobox: keep what was typed if it stays
+        _focus(page, sel)
+        page.fill(sel, value)
+        page.keyboard.press("Escape")
+        page.evaluate("s => document.querySelector(s) && document.querySelector(s).blur()", sel)
+        page.wait_for_timeout(200)
+        if page.evaluate(_SHOWN_JS, [sel, value]):
+            return value, ""
+    try:
+        page.fill(sel, "")
+    except Exception:  # noqa: BLE001 - detached or read-only now: nothing typed is left behind
+        pass
+    return None, why or f"no option matching '{value}'"
 
 
 def submitted(page) -> bool:

@@ -238,3 +238,26 @@ def test_mcp_server_is_read_only_and_speaks_json_rpc(tmp_path):
     assert by[None]["error"]["code"] == -32700
     with pytest.raises(sqlite3.OperationalError):
         server.db.execute("DELETE FROM jobs")
+
+
+def test_education_block_and_current_role_come_from_the_profile():
+    raw = _raw()
+    raw["education"] = [{"school": "City Engineering College", "degree": "B.E., Computer Science and Engineering",
+                         "year": "2023 - present"}]
+    raw["experience"][0]["end"] = "Present"  # any case; an ongoing role is the current one
+    p = validate_profile(raw).profile
+
+    def ans(label):
+        return A.resolve(A.Question("q", label, "text"), p)
+
+    assert ans("Start date year").value == "2023" and ans("Start date year").source == "profile"
+    assert ans("End date year").value == "" and ans("End date year").needs_review  # ongoing degree: no end year
+    assert ans("Discipline").value == "Computer Science and Engineering"
+    assert ans("Current Designation").value == raw["experience"][0]["title"]
+    assert ans("Current Company").value == raw["experience"][0]["company"]
+    assert ans("Start date month").source != "bank"  # not the notice period any more
+    assert A.bank_match("When is your earliest start date?", {"notice_period": "30 days"}) == "notice_period"
+
+    raw["experience"][0]["end"] = "2025-01"  # nothing ongoing: no current company is claimed
+    p2 = validate_profile(raw).profile
+    assert A.resolve(A.Question("q", "Current Company", "text"), p2).value == ""

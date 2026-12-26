@@ -16,10 +16,10 @@ folder.
 
 ## Hard rules
 
-1. **Never approve and never submit.** Approval happens only on the review page, by the user.
-   `apply` opens the form in Chrome and the user clicks Submit. Never try to click it, never
-   automate the browser yourself, and never tell the user something was submitted unless
-   `apply` reported "submitted" or the user confirms it.
+1. **Never approve and never submit.** You run `review` and `apply` for the user, but the two
+   clicks are theirs: Approve on the review page, Submit in Chrome (and any CAPTCHA). Never click
+   them or drive the browser yourself, even when asked: say these clicks stay with the user. Never
+   say something was submitted unless `apply` printed "submitted" or the user confirms it.
 2. **Never invent facts.** Resume and answer content comes only from the user's facts in
    `data/profile/master.yaml`. Add a fact only when the user tells you it is true, in their
    words, and they confirm the exact text (`gaps --interview`, or edit with their approval).
@@ -44,17 +44,28 @@ folder.
 | 4. Gaps | "what am I missing?" | `gaps --json` | Gaps table; offer `gaps --interview` (the user answers in the terminal) |
 | 5. Resume | "make a resume for #N" | `draft N` | Draft summary |
 | 6. Form | "prepare the application for #N" | `form N`, then `answers N` | Answers table |
-| 7. Review | (after 5 and 6) | tell the user to run `review` (opens the page) | The review link and what to check |
-| 8. Apply | "apply to #N" (after approval) | `apply N --dry-run` first, then `apply N` | Apply result |
+| 7. Review | (after 5 and 6) | `review N --until-decided` in the background | The review link and what to check |
+| 8. Apply | "apply to #N" (after approval) | `apply N --dry-run`, then `apply N` in the background | Apply result |
 | 9. Track | "I got an interview at X" | `outcome N interview` (or rejected, offer, ghosted, withdrawn) | Pipeline table |
 
 "Apply to #N" when nothing is prepared means: run steps 5 and 6, show the results, then ask the
 user to approve on the review page. Do not start `apply` until `drafts --json` shows
 `"approval": "approved"` for that job.
 
-`review` and `apply` are long-running and interactive (a local web page; a Chrome window that
-waits up to 20 minutes for the user). If you cannot leave a command running, ask the user to run
-them in their own terminal.
+The user never needs a terminal: run `review` and `apply` yourself. Both wait for the user, so
+start them as background (long-running) commands and keep talking:
+
+- `uv run kestrel review N --until-decided` opens the review page in the user's browser and prints its
+  link; give the link to the user. It ends by itself when they approve, reject or snooze, and
+  prints `decision: approved #N`. Then check `drafts --json`.
+- `uv run kestrel apply N --dry-run` (in the foreground) fills the form, saves a screenshot in
+  `data/applications/`, and closes. Look at the screenshot if you can, and report what it filled
+  and left empty.
+- `uv run kestrel apply N` (in the background) opens Chrome with the form filled. Tell the user which
+  required fields are left for them, that they solve any CAPTCHA and click Submit. It ends when
+  the confirmation page appears ("submitted") or after 20 minutes; report what it printed.
+
+Only if your agent cannot run background commands, ask the user to run them in a terminal.
 
 ### Table formats
 

@@ -821,6 +821,9 @@ def review(
     text: bool = typer.Option(False, "--text", help="Print the review in the terminal (read-only)."),
     port: int = typer.Option(0, help="Port for the review page (default: any free port)."),
     no_browser: bool = typer.Option(False, help="Do not open the browser; just print the link."),
+    until_decided: bool = typer.Option(False, "--until-decided", help="Stop as soon as you approve, reject or "
+                                       "snooze this job, and print the decision (for agents running it for you)."),
+    wait: float = typer.Option(30, help="With --until-decided: give up after this many minutes."),
 ):
     """Open the review page (approve, edit answers, reject) or print one job's review as text."""
     import webbrowser
@@ -855,6 +858,13 @@ def review(
                 console.print(f"{flag} {a['label']}: {a['value'] or '[dim](empty)[/dim]'}", highlight=False)
         store.close()
         return
+    job = None
+    if until_decided:
+        job = store.get(ref) if ref else None
+        if not job:
+            console.print("[red]--until-decided needs a job #[/red]")
+            raise typer.Exit(2)
+    last = store.db.execute("SELECT coalesce(max(id), 0) FROM approvals").fetchone()[0]
     app_ = ReviewApp(store, drafts_dir, profile)
     server = serve(app_, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/" + (f"job/{ref}" if ref else "") + f"?t={app_.token}"
@@ -863,7 +873,25 @@ def review(
     if not no_browser:
         webbrowser.open(url)
     try:
-        server.serve_forever()
+        if not until_decided:
+            server.serve_forever()
+        else:
+            import time
+
+            server.timeout = 1.0
+            end = time.monotonic() + wait * 60
+            decision = None
+            while decision is None and time.monotonic() < end:
+                server.handle_request()
+                decision = store.db.execute("SELECT decision, substr(content_hash, 1, 12) FROM approvals "
+                                            "WHERE job_id = ? AND id > ? ORDER BY id DESC LIMIT 1",
+                                            (job["id"], last)).fetchone()
+            if decision is None:
+                console.print(f"no decision within {wait:g} min; the page is closed (run review again)")
+            else:
+                console.print(f"decision: {decision[0]} #{job['num']} (hash {decision[1]})", highlight=False)
+                if decision[0] == "approved":
+                    console.print(f"Next: kestrel apply {job['num']}")
     except KeyboardInterrupt:
         pass
     finally:
@@ -932,7 +960,10 @@ def apply(
     answers = json.loads(b.answers.read_text(encoding="utf-8"))["answers"] if b.answers else []
     out_dir = ws.data_dir / "applications" / approval.job_dir(drafts_dir, job).name
     out_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+
+    def stamp() -> str:  # each file named for when it was taken (local time, as on your clock)
+        return datetime.now().strftime("%Y%m%d-%H%M%S")
+
     try:
         pw, ctx = launch(ws.data_dir / "browser", headless=False)
     except Exception as exc:  # noqa: BLE001 - Chrome or Playwright missing, or the profile is open
@@ -946,7 +977,7 @@ def apply(
             status = "login"
         else:
             rep = fill(page, read, answers, b.pdf)
-            page.screenshot(path=str(out_dir / f"filled-{stamp}.png"), full_page=True)
+            page.screenshot(path=str(out_dir / f"filled-{stamp()}.png"), full_page=True)
             console.print(f"filled {len(rep.filled)} field(s); resume: {rep.uploaded or '[red]not uploaded[/red]'}",
                           highlight=False)
             for x in rep.left_empty:
@@ -962,7 +993,7 @@ def apply(
                               f"{wait:g} min for the confirmation page...")
                 status = wait_for_submit(page, wait)
                 if status == "submitted":
-                    receipt = out_dir / f"receipt-{stamp}.png"
+                    receipt = out_dir / f"receipt-{stamp()}.png"
                     page.screenshot(path=str(receipt), full_page=True)
                     store.set_stage(job["id"], Stage.SUBMITTED)
                     store._event(job["id"], "applied", draft_version=b.version, content_hash=b.content_hash,

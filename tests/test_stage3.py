@@ -177,6 +177,35 @@ ASHBY_LIKE = """<html><body>
   <ul id="opts" hidden><li>Gurugram, Haryana, India</li></ul></div>
 </body></html>"""
 
+# a react-select-like dropdown (Greenhouse): typing filters options, the first is highlighted (Enter
+# picks it, ArrowDown moves to the next), a click shows the choice beside the input and clears it,
+# and typed text that was not picked is cleared on blur
+REACT_SELECT = """<html><body>
+<script>
+const OPTS = {school: ['Delhi University', 'Dronacharya College of Engineering', 'DTU'],
+              pref: ['Bengaluru', 'Hyderabad', 'Pune']};
+function render(key) {
+  const inp = document.getElementById(key), menu = document.getElementById(key + '-menu');
+  const q = inp.value.toLowerCase();
+  menu.innerHTML = '';
+  OPTS[key].filter(o => o.toLowerCase().includes(q)).forEach((o, i) => {
+    const d = document.createElement('div');
+    d.setAttribute('role', 'option'); d.id = key + '-option-' + i; d.textContent = o;
+    d.onmousedown = () => { document.getElementById(key + '-value').textContent = o; inp.value = ''; menu.innerHTML = ''; };
+    menu.appendChild(d);
+  });
+}
+</script>
+<div class="field"><label for="school">School *</label>
+  <div><div id="school-value"></div><input id="school" role="combobox" required oninput="render('school')"
+    onblur="setTimeout(() => {this.value=''; document.getElementById('school-menu').innerHTML='';}, 50)">
+  <div id="school-menu"></div></div></div>
+<div class="field"><label for="pref">Location Preference *</label>
+  <div><div id="pref-value"></div><input id="pref" role="combobox" required oninput="render('pref')"
+    onblur="setTimeout(() => {this.value=''; document.getElementById('pref-menu').innerHTML='';}, 50)">
+  <div id="pref-menu"></div></div></div>
+</body></html>"""
+
 
 @pytest.fixture(scope="module")
 def browser():
@@ -257,3 +286,76 @@ def test_form_url_per_ats():
     keka = {**base, "source": "keka", "url": "https://niyo.keka.com/careers/jobdetails/7",
             "apply_url": "https://niyo.keka.com/careers/jobdetails/7"}
     assert form_url(keka) == keka["url"]
+
+
+def test_react_select_dropdowns_pick_the_matching_option_and_report_honestly(browser, tmp_path):
+    from kestrel.submit import fill
+
+    page, read = _load(browser, REACT_SELECT)
+    assert {f.label: f.kind for f in read.fields} == {"School": "combobox", "Location Preference": "combobox"}
+    rep = fill(page, read, [{"label": "School", "value": "Dronacharya College of Engineering, Gurgaon"},
+                            {"label": "Location Preference", "value": "Gurgaon, India"}], tmp_path / "r.pdf")
+    # the longer value finds its option by a shorter search; the shown choice is checked, not assumed
+    assert page.inner_text("#school-value") == "Dronacharya College of Engineering"
+    assert "School" in rep.filled and any("picked 'Dronacharya College of Engineering'" in p for p in rep.problems)
+    # no option matches: the field stays empty and is reported, not counted as filled
+    assert page.inner_text("#pref-value") == "" and page.input_value("#pref") == ""
+    assert "Location Preference" not in rep.filled and "Location Preference" in rep.left_empty
+
+
+def test_review_until_decided_stops_on_the_users_decision(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    from typer.testing import CliRunner
+
+    from kestrel import cli, cli_stage2, review  # noqa: F401 - registers the commands
+    from kestrel.config import init_workspace, load_workspace
+    from kestrel.models import JobPosting
+    from kestrel.store import Store
+
+    init_workspace(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("KESTREL_HOME", raising=False)
+    ws = load_workspace(tmp_path)
+    store = Store(ws.data_dir / "kestrel.db")
+    store.upsert([JobPosting(source="lever", company_slug="acme", external_id="1", company="Acme", title="AI PM",
+                             location="Noida", url="u", apply_url="a", posted_at=datetime.now(UTC))])
+    job_id, num = store.db.execute("SELECT id, num FROM jobs").fetchone()
+    store.close()
+
+    class FakeServer:  # stands in for the page: the second request is the user's click on Approve
+        server_address = ("127.0.0.1", 1)
+        timeout = None
+
+        def __init__(self, app):
+            self.app, self.requests = app, 0
+
+        def handle_request(self):
+            self.requests += 1
+            if self.requests == 2:
+                self.app.store.db.execute("INSERT INTO approvals (job_id, draft_version, content_hash, decision, at)"
+                                          " VALUES (?, 1, 'abcdef123456789', 'approved', 'now')", (job_id,))
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(review, "serve", lambda app, port=0: FakeServer(app))
+    res = CliRunner().invoke(cli.app, ["review", str(num), "--until-decided", "--no-browser"])
+    assert res.exit_code == 0, res.output
+    assert f"decision: approved #{num}" in res.output and f"kestrel apply {num}" in res.output
+    res = CliRunner().invoke(cli.app, ["review", "--until-decided", "--no-browser"])
+    assert res.exit_code == 2  # needs a job #
+
+
+def test_dropdown_matching_picks_one_meaning_and_never_guesses():
+    from kestrel.submit import _best_option, _queries
+
+    assert _best_option("India", ["British Indian Ocean Territory +246", "India +91"]) == (1, "")
+    assert _best_option("Computer Science (AI & ML)", ["Computer Science", "Computer Engineering"]) == (0, "")
+    i, why = _best_option("Gurgaon, India", ["Gurgaon, Bihar, India", "Gurgaon, Haryana, India"])
+    assert i is None and why.startswith("several options match")  # ambiguous: left for the user
+    assert _best_option("Gurgaon, India", ["Bengaluru", "Hyderabad", "Other - Not Listed"]) == (None, "")
+    # a B.Tech is offered as "Bachelor's Degree": a same-meaning equivalent, searched for by name
+    assert ("Bachelor", "Bachelor") in _queries("B.Tech, Computer Science (AI & ML)")
+    assert _best_option("Bachelor", ["Associate's Degree", "Bachelor's Degree", "Master's Degree"]) == (1, "")
+    assert all(t != "Bachelor" for _, t in _queries("Diploma in Design"))
