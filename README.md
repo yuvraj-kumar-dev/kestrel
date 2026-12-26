@@ -1,4 +1,4 @@
-# kestrel
+<h1 align="center"><img src="docs/brand/logo-wordmark.svg" alt="kestrel" width="440"></h1>
 
 A local-first job search pipeline: discover → filter → score → tailor → **you approve** → apply.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it.
