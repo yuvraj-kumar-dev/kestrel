@@ -162,7 +162,7 @@ def extract_seniority(title: str, description: str) -> Seniority:
             continue
         if m.group("plus") or m.group("least") or "experience" in after or re.match(r"\s*(of|in)\b", after):
             n = int(m.group("lo"))
-            if 0 < n <= 20:
+            if 0 < n <= 20 or n == 0 and m.group("hi"):  # "0-1 years": open to freshers
                 start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
                 end = min(x for x in (text.find(".", m.end()), text.find("\n", m.end()), len(text)) if x >= 0)
                 sentence = text[start:end].strip()

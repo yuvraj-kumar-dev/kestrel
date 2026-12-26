@@ -3,7 +3,7 @@
 A local-first job search pipeline: discover → filter → score → tailor → **you approve** → apply.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and the research behind it.
 
-**Status: Stage 1.5 (hardening) complete.** Discovery from Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable and Personio; a company-name resolver; any job link resolved to its canonical posting; deterministic parsing of location, remote scope, pay, visa sponsorship, clearance and seniority; hard filters; dedupe across sources; a sanitizer that strips hidden text and flags prompt-injection lines; a migrating SQLite database with history. Scoring, tailoring, review and applying come next (see [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md)).
+**Status: Stage 1.5 (hardening) complete.** Discovery from Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio and Keka (an Indian ATS used by many Indian startups); a company-name resolver; any job link resolved to its canonical posting; deterministic parsing of location, remote scope, pay, visa sponsorship, clearance and seniority; hard filters; dedupe across sources; a sanitizer that strips hidden text and flags prompt-injection lines; a migrating SQLite database with history. Scoring, tailoring, review and applying come next (see [docs/STAGE2_READINESS.md](docs/STAGE2_READINESS.md)).
 
 ## Quick start
 
@@ -35,6 +35,9 @@ By hand:
 | `channable.recruitee.com` | `recruitee:channable` |
 | `apply.workable.com/huggingface` | `workable:huggingface` |
 | `acme.jobs.personio.de` | `personio:acme` |
+| `niyo.keka.com/careers` (Keka, common in India) | `keka:niyo` (custom domain: `keka:careers.acme.in`) |
+
+For India: Keka is supported because many Indian startups use it and its careers widget reads a public JSON list with full descriptions and experience ranges. Darwinbox and Zoho Recruit have no public jobs API kestrel could verify, so they are not supported; aggregators such as Adzuna need a key and return only description snippets.
 
 > Renamed from `jobpilot`. Old workspaces keep working: `jobpilot.yaml` and `data/jobpilot.db` are renamed to `kestrel.yaml` and `data/kestrel.db` the first time you run a command, and `JOBPILOT_HOME` is still read.
 

@@ -129,3 +129,61 @@ def test_smartrecruiters_location_drops_empty_parts(fixture):
     payload["content"][0]["location"]["fullLocation"] = "Lisboa, , Portugal"
     job = SmartRecruitersSource().parse("BoschGroup", payload)[0]
     assert job.location == "Lisboa, Portugal"
+
+
+# ---- Keka (fixture: trimmed real payload from niyo.keka.com, recorded 2026-12-26) -------------
+
+def test_keka_parse(fixture):
+    from kestrel.sources.keka import KekaSource
+
+    jobs = KekaSource().parse("niyo", fixture("keka_niyo.json"), company="Niyo")
+    by = {j.title: j for j in jobs}
+    apm = by["Associate Product Manager"]
+    assert apm.company == "Niyo" and apm.location == "Bengaluru, India" and apm.apply_method == ApplyMethod.KEKA_FORM
+    assert apm.url == f"https://niyo.keka.com/careers/jobdetails/{apm.external_id}" and apm.posted_at is not None
+    assert apm.description.startswith("Requires 1-2 years of experience.")
+    assert enrich(apm).seniority.years_min == 1
+    intern = by["Product Builder Intern"]
+    assert intern.description.startswith("Requires 0-1 years of experience.")
+    assert enrich(intern).seniority.years_min == 0
+    assert enrich(intern).location.countries == ["IN"]
+    head = next(j for j in jobs if "GIFT City" in j.title)
+    assert head.title.startswith("Principal Officer & Head")
+    assert head.compensation == "INR 2,000,000 - 2,500,000 per year"
+
+
+def test_keka_fetch_finds_the_portal_and_rejects_unknown_slugs(fixture):
+    from kestrel.sources.base import BoardNotFound
+    from kestrel.sources.keka import KekaSource
+
+    guid = "52b9e3a9-ea8d-41a7-9b28-8375ab447ed4"
+    shell = f"<script>fetch('/ats/documents/{guid}/careerportal/x.html')</script>"
+
+    def handler(request):
+        h, p = request.url.host, request.url.path
+        if h == "nobody.keka.com":
+            return httpx.Response(302, headers={"location": "https://www.keka.com/"})
+        if h == "www.keka.com":
+            return httpx.Response(200, text="<html>marketing</html>")
+        if p == "/careers/":
+            return httpx.Response(200, text=shell)
+        if p.endswith("/careerportalinfo"):
+            return httpx.Response(200, json={"name": "Niyo Solutions Pvt. Ltd."})
+        if p == f"/careers/api/embedjobs/default/active/{guid}":
+            return httpx.Response(200, json=fixture("keka_niyo.json"))
+        return httpx.Response(404)
+
+    client = RetryingClient(httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True))
+    got = KekaSource().fetch_board(client, "niyo")
+    assert len(got.jobs) == 3 and got.jobs[0].company == "Niyo Solutions"
+    with pytest.raises(BoardNotFound):
+        KekaSource().fetch_board(client, "nobody")
+
+
+def test_keka_urls_resolve():
+    from kestrel.urls import parse_ats_url, resolve_url
+
+    ref = parse_ats_url("https://niyo.keka.com/careers/jobdetails/140001")
+    assert (ref.source, ref.slug, ref.job_id) == ("keka", "niyo", "140001")
+    assert resolve_url("https://niyo.keka.com/careers/jobdetails/140001").apply_method == "keka_form"
+    assert parse_ats_url("https://www.keka.com/careers") is None

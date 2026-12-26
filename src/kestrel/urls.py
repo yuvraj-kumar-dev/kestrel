@@ -43,6 +43,7 @@ _SUBDOMAIN_PATTERNS: list[tuple[str, str, str | None]] = [
     ("recruitee", r"(?P<slug>[\w-]+)\.recruitee\.com", r"^/o/(?P<job>[\w-]+)"),
     ("personio", r"(?P<slug>[\w-]+)\.jobs\.personio\.(de|com)", r"^/job/(?P<job>\d+)"),
     ("workable", r"(?P<slug>(?!apply\b|www\b)[\w-]+)\.workable\.com", r"^/j/(?P<job>[0-9A-F]{6,})"),
+    ("keka", r"(?P<slug>(?!www\b|app\b|cdn\b)[\w-]+)\.keka\.com", r"^/careers/jobdetails/(?P<job>\d+)"),
 ]
 
 
@@ -86,7 +87,7 @@ def parse_ats_url(url: str) -> AtsRef | None:
 _APPLY_METHOD = {
     "greenhouse": "greenhouse_form", "lever": "lever_form", "ashby": "ashby_form",
     "smartrecruiters": "smartrecruiters_form", "recruitee": "recruitee_form",
-    "workable": "workable_form", "personio": "personio_form",
+    "workable": "workable_form", "personio": "personio_form", "keka": "keka_form",
 }
 
 

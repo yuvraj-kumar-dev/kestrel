@@ -14,6 +14,7 @@ from kestrel.sources.ashby import AshbySource
 from kestrel.sources.base import BoardFetch as BoardFetch  # noqa: F401  (re-export)
 from kestrel.sources.base import BoardNotFound, Source
 from kestrel.sources.greenhouse import GreenhouseSource
+from kestrel.sources.keka import KekaSource
 from kestrel.sources.lever import LeverSource
 from kestrel.sources.personio import PersonioSource
 from kestrel.sources.recruitee import RecruiteeSource
@@ -22,7 +23,7 @@ from kestrel.sources.workable import WorkableSource
 
 SOURCES: dict[str, Source] = {s.name: s for s in (
     GreenhouseSource(), LeverSource(), AshbySource(),
-    SmartRecruitersSource(), RecruiteeSource(), WorkableSource(), PersonioSource(),
+    SmartRecruitersSource(), RecruiteeSource(), WorkableSource(), PersonioSource(), KekaSource(),
 )}
 
 

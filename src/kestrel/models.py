@@ -33,6 +33,7 @@ class ApplyMethod(StrEnum):
     RECRUITEE_FORM = "recruitee_form"
     WORKABLE_FORM = "workable_form"
     PERSONIO_FORM = "personio_form"
+    KEKA_FORM = "keka_form"
     WORKDAY_ASSISTED = "workday_assisted"
     INDEED_ASSISTED = "indeed_assisted"
     EXTERNAL = "external"  # unknown site, manual only
