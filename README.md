@@ -77,7 +77,7 @@ For India: Keka is supported because many Indian startups use it and its careers
 | `bank [--json] / fill / missing / ask <#> / set <key> <answer> [-q question] [--job <#>]` | Your answer bank: filled from your CV, then your own answers, learned per question and reused on later forms |
 | `llm check [--ping]` | Which key, provider, models and prices will be used (or agent mode); `--ping` tests them |
 | `tasks [--json] / show / answer <id> <file> \| --batch F / clear` | Agent mode: model tasks waiting for the coding agent, printed in full, answered and validated against their schema |
-| `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
+| `score [--top 20] [--rescore] [--dry-run] [--job N]` | Score the best-matching shortlisted jobs against your facts (or only job N) |
 | `why <#>` | A score explained: every requirement with the facts that support it, the dimensions, the caps |
 | `draft <#> [--pages N] [--packet \| --rewrite F]` | Tailored resume PDF for the job's keywords; every line verified against your facts or replaced by them; ATS report |
 | `answers <#> [--questions F] [--packet \| --written F]` | Answer an application form: answer bank and profile first, free text written from your facts and verified, EEO questions declined unless you set them, questions only you can answer flagged. Writes `answers.md` next to the drafts |
@@ -87,6 +87,7 @@ For India: Keka is supported because many Indian startups use it and its careers
 | `form <#>` | Read the hosted application form's real questions (headless; nothing is typed). `answers` then uses them |
 | `review [<#>] [--text] [--until-decided]` | Open the local review page: resume, checks against your facts, editable answers; approve, snooze or reject. `--text` prints one job in the terminal; `--until-decided` closes the page once you decide on that job (how an agent runs it for you) |
 | `apply <#> [--dry-run] [--wait 20]` | Fill the approved application in Chrome and wait while **you** check it and click Submit; saves a screenshot and a receipt and marks the job submitted |
+| `add -t <title> -c <company> -f <jd.txt> [--url] [--location]` | Add a job you found elsewhere (Indeed, LinkedIn, a referral) by pasting its description: scored, tailored and answered like any other; you apply at its link |
 | `applied <#>...` | Record applications you submitted yourself (counts toward the weekly cap and company limits) |
 | `cost [--days 30]` | LLM spend by purpose and model |
 | `doctor [--fix]` | Config, profile, database integrity, data folder and disk space, board health. `--fix` compacts and vacuums the database |
@@ -159,6 +160,12 @@ EEO and demographic questions are declined unless you set `answer_bank.eeo_gende
 - `kestrel bank` shows each answer and whether it came from you, came from your CV, or is still missing. From an agent, `/kestrel-bank` and `/kestrel-prepare` ask these in chat and save your exact words (`kestrel bank missing --json`, `bank ask <#> --json`, `bank set`).
 - Answers to "why this company" and other writing for a single job are never banked.
 
+### Jobs from elsewhere (Indeed, LinkedIn, referrals)
+
+kestrel reads company boards itself. For a job it can't read, paste the posting: `kestrel add -t "ML Engineer" -c "Acme" --url <link> -f jd.txt`, or `/kestrel-add <posting>` in an agent. It is sanitized, deduplicated against stored jobs (a copy of a board job points you to that one) and shortlisted, and `score --job N`, `draft N`, `answers N --questions q.txt` and `review` work as usual. kestrel can't read or fill its form: you apply at the link with the PDF and record it with `applied N`.
+
+**Indeed:** with Claude's Indeed connector (beta; add it in Claude's connector settings and sign in to Indeed), `/kestrel-find` can search Indeed when you ask. Results are shown in chat and never stored: Indeed's developer terms forbid building copies of its content. For a job you like, the agent finds the company's own board (`watch find`) so kestrel gets the original posting with form filling; if it is Indeed-only, you can paste it with `/kestrel-add`. Indeed has no candidate apply API, so applying stays on Indeed.
+
 ### Review and apply (assisted)
 
 ```bash
@@ -197,7 +204,8 @@ It also installs slash commands for each agent (`.claude/commands`, `.gemini/com
 | Slash command | Does |
 |---|---|
 | `/kestrel-setup` | first run in chat: install, read your CV, preferences, answer bank, companies, first find |
-| `/kestrel-find [text]` | discover, then the shortlist table |
+| `/kestrel-find [text]` | discover, then the shortlist table; with Claude's Indeed connector it can also search Indeed (shown, never saved) |
+| `/kestrel-add <posting>` | add a job you paste in (Indeed, LinkedIn...); resume and answers as usual, you apply at its link |
 | `/kestrel-score [n]` | score up to n jobs (20), then the score table |
 | `/kestrel-why <#>` | requirement-by-requirement evidence |
 | `/kestrel-gaps` | what your best jobs ask that your facts don't show |

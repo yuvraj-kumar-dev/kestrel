@@ -3,7 +3,9 @@
 # /kestrel-apply: Fill an approved application in Chrome; you click Submit
 
 Run `uv run kestrel drafts --json`. If job the text typed after the command (<job #>) is not `"approval": "approved"`, stop and suggest
-`/kestrel-review the text typed after the command (<job #>)`. Otherwise run it for the user:
+`/kestrel-review the text typed after the command (<job #>)`. For a job added by hand, kestrel cannot fill the form: give the user the
+job's link and the resume PDF path, they apply there themselves, then run `uv run kestrel applied the text typed after the command (<job #>)` once
+they confirm. Otherwise run it for the user:
 1. `uv run kestrel apply the text typed after the command (<job #>) --dry-run` (foreground): fills the form, saves a screenshot in
    `data/applications/`, closes. Look at the screenshot if you can; report what was filled and left empty.
 2. `uv run kestrel apply the text typed after the command (<job #>)` as a background (long-running) command: Chrome opens with the form filled.

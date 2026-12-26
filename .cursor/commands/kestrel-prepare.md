@@ -3,7 +3,10 @@
 # /kestrel-prepare: Prepare a full application: resume, the real form's questions, answers
 
 For job the text typed after the command (<job #>): run `uv run kestrel draft the text typed after the command (<job #>)` (answering any agent tasks), then `uv run kestrel form the text typed after the command (<job #>)`, then
-`uv run kestrel answers the text typed after the command (<job #>)`. Show the **Draft summary**, then the **Answers** table from the job's
+`uv run kestrel answers the text typed after the command (<job #>)`. For a job added by hand (`form` says so), skip `form`: ask the user to paste
+the form's questions if they have them, save them one per line in a scratch file (never in `data/`)
+and run `uv run kestrel answers the text typed after the command (<job #>) --questions <file>`; else `uv run kestrel answers the text typed after the command (<job #>)` (common questions).
+Show the **Draft summary**, then the **Answers** table from the job's
 `answers.json`. Then run `uv run kestrel bank ask the text typed after the command (<job #>) --json` and ask the user those questions in one
 message (numbered, with the options); save each answer in their words with
 `uv run kestrel bank set -q "<question label>" "<answer>" --job the text typed after the command (<job #>)` (it also teaches the bank for later

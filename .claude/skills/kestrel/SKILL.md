@@ -140,7 +140,7 @@ answer this", or "set answer_bank.salary_expectation").
 ## Slash commands
 
 The same steps are installed as slash commands (Claude Code, Gemini CLI, Copilot and Cursor;
-Codex as `/prompts:kestrel-*`): `/kestrel-setup`, `/kestrel-find`, `/kestrel-score [n]`, `/kestrel-why <#>`,
+Codex as `/prompts:kestrel-*`): `/kestrel-setup`, `/kestrel-find`, `/kestrel-add <posting>`, `/kestrel-score [n]`, `/kestrel-why <#>`,
 `/kestrel-gaps`, `/kestrel-resume <#>`, `/kestrel-prepare <#>`, `/kestrel-review`, `/kestrel-tasks`, `/kestrel-use [agent|api]`, `/kestrel-bank`,
 `/kestrel-apply <#>`, `/kestrel-status`, `/kestrel-outcome <#> <result>`, `/kestrel-cycle`.
 A plain-language request and its slash command do the same thing.
@@ -181,6 +181,12 @@ with `--written`.
 - `watch find "<Company>"`: add a company's job board (it asks to confirm; use `--yes` only if
   the user named the company). `watch list`: what is watched.
 - `applied N --note "..."`: record an application the user submitted outside `apply`.
+- Jobs from elsewhere (Indeed, LinkedIn, referrals): `/kestrel-add <pasted posting>` runs
+  `add --title ... --company ... --file <scratch>` with the text the user pasted, never text you fetched.
+  Resume and answers work as usual; `form` and `apply` refuse it: the user applies at its link.
+- Indeed: if an Indeed connector is in your tools, /kestrel-find can search it when the user asks. Show
+  the results only; never save them into kestrel (Indeed's terms forbid building copies). Find the
+  company's own board with `watch find`, or the user pastes the posting with /kestrel-add.
 - `export`: tracker CSV for Excel. `cost`: LLM spend. `doctor`: health check.
 - MCP: if the `kestrel` MCP server is connected, its read-only tools (`list_jobs`, `get_score`,
   `get_draft`, `get_answers`, `list_drafts`) give the same data without the shell.

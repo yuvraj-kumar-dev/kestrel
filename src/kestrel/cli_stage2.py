@@ -313,6 +313,7 @@ def score(
     top: int = typer.Option(20, "--top", "-k", help="Score at most this many shortlisted jobs (best matches first)."),
     rescore: bool = typer.Option(False, help="Score again even if already scored with this profile."),
     dry_run: bool = typer.Option(False, help="Show which jobs would be scored; call no model."),
+    job: list[str] = typer.Option(None, "--job", "-j", help="Score only these job #s (e.g. one you added)."),
 ):
     """Score shortlisted jobs: requirements, evidence from your facts, and a score computed in code."""
     from kestrel import pipeline
@@ -328,6 +329,9 @@ def score(
     done = {r[0] for r in store.db.execute("SELECT job_id FROM scores WHERE profile_hash = ?", (phash,))}
     rows = [dict(r) for r in store.query(stages=[Stage.SHORTLISTED.value, Stage.SCORED.value], limit=None)]
     rows = [r for r in rows if r["description"] and (rescore or r["id"] not in done)]
+    if job:
+        wanted = {str(x) for x in job}
+        rows = [r for r in rows if str(r["num"]) in wanted or r["id"] in wanted]
     if not rows:
         console.print("Nothing to score: no shortlisted jobs with a description that are not scored yet.")
         raise typer.Exit(0)
@@ -368,7 +372,8 @@ def score(
     console.print(f"scored {len(results)}; {gw.calls} model call(s), {gw.cache_hits} from cache, "
                   f"${gw.spent:.4f}. `kestrel why <#>` explains a score.")
     store.close()
-    _agent_wait(gw, f"score --top {top}" + (" --rescore" if rescore else ""))
+    _agent_wait(gw, f"score --top {top}" + (" --rescore" if rescore else "")
+                + "".join(f" --job {x}" for x in job or []))
 
 
 def _score_row(store, ref: str):
@@ -928,6 +933,9 @@ def form(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`.")):
     if not job:
         console.print(f"[red]No job {ref}[/red]")
         raise typer.Exit(1)
+    if job["source"] == MANUAL:
+        console.print(MANUAL_HINT.format(num=job["num"]), highlight=False)
+        raise typer.Exit(1)
     url = form_url(job)
     try:
         pw, ctx = launch(None, headless=True)
@@ -968,6 +976,9 @@ def apply(
     job = store.get(ref)
     if not job:
         console.print(f"[red]No job {ref}[/red]")
+        raise typer.Exit(1)
+    if job["source"] == MANUAL:
+        console.print(MANUAL_HINT.format(num=job["num"]), highlight=False)
         raise typer.Exit(1)
     drafts_dir = ws.data_dir / "drafts"
     try:
@@ -1575,3 +1586,87 @@ def watch_starter(name: str = typer.Argument(None, help="A starter list: india-t
     ws.config.setdefault("sources", {})["watchlist"] = current + new
     ws.save_config()
     console.print(f"added {len(new)} board(s); watchlist now has {len(current) + len(new)}.")
+
+
+# ---- add: a job you paste in ---------------------------------------------------------------------
+
+MANUAL = "manual"
+MANUAL_HINT = ("kestrel cannot read or fill this job's form (you added it by hand). Apply at the job's link yourself "
+               "with the resume PDF, then record it with `kestrel applied {num}`. For answers, save the form's "
+               "questions one per line and run `kestrel answers {num} --questions <file>`.")
+
+
+def _slug(text: str) -> str:
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "company"
+
+
+@app.command()
+def add(
+    title: str = typer.Option(..., "--title", "-t", help="The job title, as the posting says it."),
+    company: str = typer.Option(..., "--company", "-c", help="The company, as the posting says it."),
+    file: Path = typer.Option(None, "--file", "-f", exists=True, dir_okay=False,
+                              help="The job description as text. '-' or none: read it from stdin."),
+    text: str = typer.Option(None, "--text", help="The job description, inline (a file is easier for long text)."),
+    url: str = typer.Option("", "--url", help="Where the job is posted (Indeed, LinkedIn, a careers page...)."),
+    location: str = typer.Option("", "--location", "-l", help="Location, as the posting says it."),
+):
+    """Add a job you found elsewhere by pasting its description. It is scored and tailored like any other."""
+    import hashlib
+    import sys
+
+    from kestrel.filters import apply_filters
+    from kestrel.models import ApplyMethod, JobPosting
+    from kestrel.sanitize import sanitize_text
+    from kestrel.urls import resolve_url
+
+    body = text if text is not None else (file.read_text(encoding="utf-8") if file else sys.stdin.read())
+    if len(body.strip()) < 200:
+        console.print("[red]that description is too short to score[/red]; paste the whole posting "
+                      "(what the job is, the requirements).")
+        raise typer.Exit(2)
+    ws, store = _open()
+    if url:
+        r = resolve_url(url, store.find_posting)
+        if r.job_key and (row := store.get(r.job_key)):
+            console.print(f"already stored as #{row['num']} {row['title']} at {row['company']} ({row['stage']}).",
+                          highlight=False)
+            store.close()
+            return
+        if r.ats and r.ats.slug:
+            console.print(f"[yellow]this job is on {r.ats.source}:{r.ats.slug}[/yellow], a board kestrel reads "
+                          f"itself: `kestrel watch add {r.ats.source}:{r.ats.slug}` then `kestrel discover` gets "
+                          "it with form filling too. Adding the pasted copy anyway.", highlight=False)
+    clean = sanitize_text(body)
+    key = url.strip().lower() or f"{company.strip().lower()}|{title.strip().lower()}"
+    ext = hashlib.sha1(key.encode()).hexdigest()[:12]
+    job = JobPosting(source=MANUAL, company_slug=_slug(company), external_id=ext,
+                     company=company.strip(), title=title.strip(), location=location.strip(),
+                     description=clean.text, injection_flags=list(clean.flags), url=url.strip(),
+                     apply_url=url.strip(),
+                     apply_method=ApplyMethod.INDEED_ASSISTED if "indeed." in url.lower() else ApplyMethod.EXTERNAL)
+    counts = store.upsert([job], force=True)
+    row = store.get(job.id)
+    if row["duplicate_of"]:
+        other = store.get(row["duplicate_of"])
+        console.print(f"the same role is already stored as #{other['num']} ({other['source']}); use that one: it "
+                      "came from the company's board.", highlight=False)
+        store.close()
+        return
+    try:
+        res = apply_filters(job, ws.preferences())
+        reasons = [] if res.passed else res.reasons
+    except Exception:  # noqa: BLE001 - no valid preferences yet: nothing to warn about
+        reasons = []
+    store.set_stage(job.id, Stage.SHORTLISTED, [])
+    verb = "added" if counts["new"] else "updated"
+    console.print(f"{verb} #{row['num']} {job.title} at {job.company}; shortlisted. Next: `kestrel score "
+                  f"--job {row['num']}`, then `kestrel draft {row['num']}`.", highlight=False)
+    if reasons:
+        console.print(f"[yellow]your filters would have left it out:[/yellow] {'; '.join(reasons)}", highlight=False)
+    if clean.flags:
+        console.print(f"[yellow]the text has instruction-shaped lines aimed at AI tools[/yellow] ({len(clean.flags)}); "
+                      "they are treated as data.")
+    console.print("[dim]kestrel cannot fill this job's form: you apply at its link with the resume PDF.[/dim]")
+    store.close()
