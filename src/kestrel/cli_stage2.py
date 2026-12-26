@@ -1,4 +1,5 @@
-"""Stage 2 commands: setup --resume, score, why, draft, answers, gaps, applied, mcp, cost, llm check.
+"""Stage 2 and 3 commands: setup --resume, score, why, draft, answers, gaps, applied, mcp, cost, llm check;
+drafts, review, form, apply.
 
 Registered on the main app at the end of kestrel.cli. LLM modules are imported inside each
 command so the rest of the CLI starts fast.
@@ -459,8 +460,14 @@ def answers(
     profile = _profile_or_exit(ws)
     job, data = _score_row(store, ref)
     job = dict(job)
+    from kestrel.approval import job_dir
+
+    saved_form = job_dir(ws.data_dir / "drafts", job) / "form.json"
     if questions:
         qs = A.load_questions(questions)
+    elif saved_form.exists():
+        qs = A.form_questions(saved_form)
+        console.print(f"[dim]questions from the hosted form ({len(qs)}), read by `kestrel form`[/dim]")
     else:
         qs = None
         if job["source"] == "greenhouse":
@@ -472,8 +479,8 @@ def answers(
             finally:
                 client.client.close()
         if qs is None:
-            console.print("[dim]using common questions; pass --questions with the form's own for a real "
-                          "application[/dim]")
+            console.print(f"[dim]using common questions; run `kestrel form {job['num']}` first to read the real "
+                          "form[/dim]")
             qs = A.DEFAULT_QUESTIONS
     pdf = store.db.execute("SELECT path FROM drafts WHERE job_id = ? AND status = 'drafted' ORDER BY version DESC",
                            (job["id"],)).fetchone()
@@ -604,3 +611,205 @@ def mcp():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     Server(ws.db_path, ws.data_dir / "drafts").serve()
+
+
+# ---- Stage 3: drafts, review, form, apply -------------------------------------------------------------
+
+@app.command()
+def drafts():
+    """Drafted jobs with their approval state."""
+    from kestrel import approval
+
+    ws, store = _open()
+    rows = store.db.execute(
+        "SELECT j.*, max(d.version) AS v, s.score FROM jobs j "
+        "JOIN drafts d ON d.job_id = j.id AND d.status = 'drafted' LEFT JOIN scores s ON s.job_id = j.id "
+        "GROUP BY j.id ORDER BY s.score DESC").fetchall()
+    if not rows:
+        console.print("No drafts yet. `kestrel draft <#>` writes one.")
+        return
+    t = Table(box=None)
+    for c in ("#", "Score", "Job", "Resume", "Answers", "Approval"):
+        t.add_column(c, overflow="fold")
+    for r in rows:
+        state, _ = approval.status(store.db, ws.data_dir / "drafts", r)
+        if r["stage"] == Stage.SUBMITTED.value:
+            state = "submitted"
+        has = (approval.job_dir(ws.data_dir / "drafts", r) / "answers.json").exists()
+        style = {"approved": "green", "submitted": "cyan", "void": "red", "rejected": "red"}.get(state, "yellow")
+        t.add_row(str(r["num"]), str(r["score"] or ""), f"{r['company']}: {r['title']}", f"v{r['v']}",
+                  "yes" if has else "-", f"[{style}]{state}[/{style}]")
+    console.print(t)
+    console.print("[dim]`kestrel review` to check and approve; `kestrel apply <#>` once approved.[/dim]")
+    store.close()
+
+
+@app.command()
+def review(
+    ref: str = typer.Argument(None, help="Job # to show as text (omit to open the review page)."),
+    text: bool = typer.Option(False, "--text", help="Print the review in the terminal (read-only)."),
+    port: int = typer.Option(0, help="Port for the review page (default: any free port)."),
+    no_browser: bool = typer.Option(False, help="Do not open the browser; just print the link."),
+):
+    """Open the review page (approve, edit answers, reject) or print one job's review as text."""
+    import webbrowser
+
+    from kestrel import approval
+    from kestrel.review import ReviewApp, serve
+
+    ws, store = _open()
+    profile = validate_profile(ws.load_profile()).profile
+    drafts_dir = ws.data_dir / "drafts"
+    if ref and text:
+        job = store.get(ref)
+        if not job:
+            console.print(f"[red]No job {ref}[/red]")
+            raise typer.Exit(1)
+        state, detail = approval.status(store.db, drafts_dir, job)
+        console.print(f"[bold]#{job['num']} {job['company']}: {job['title']}[/bold]  {state}: {detail}",
+                      highlight=False)
+        row = store.db.execute("SELECT verify_json FROM drafts WHERE job_id = ? AND status = 'drafted' "
+                               "ORDER BY version DESC LIMIT 1", (job["id"],)).fetchone()
+        facts = profile.facts() if profile else {}
+        for b in json.loads(row[0]).get("bullets", []) if row else []:
+            mark = "[green]verified[/green]" if b["status"] == "verified" else "[yellow]fact text[/yellow]"
+            console.print(f"{mark} {b['text']}", highlight=False)
+            for f in b.get("facts", []):
+                if f in facts:
+                    console.print(f"    [dim]<- {facts[f].text}[/dim]", highlight=False)
+        path = approval.job_dir(drafts_dir, job) / "answers.json"
+        if path.exists():
+            for a in json.loads(path.read_text(encoding="utf-8"))["answers"]:
+                flag = "[yellow]review[/yellow]" if a["needs_review"] else "[green]ok[/green]"
+                console.print(f"{flag} {a['label']}: {a['value'] or '[dim](empty)[/dim]'}", highlight=False)
+        store.close()
+        return
+    app_ = ReviewApp(store, drafts_dir, profile)
+    server = serve(app_, port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/" + (f"job/{ref}" if ref else "") + f"?t={app_.token}"
+    console.print(f"Review page: {url}\n[dim]Only this link works (it carries a one-time token). Ctrl+C to stop.[/dim]",
+                  highlight=False)
+    if not no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        store.close()
+
+
+@app.command()
+def form(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`.")):
+    """Read the hosted application form's questions (headless, nothing typed), for `kestrel answers`."""
+    from kestrel.approval import job_dir
+    from kestrel.submit import form_url, launch, open_form, save_form
+
+    ws, store = _open()
+    job = store.get(ref)
+    if not job:
+        console.print(f"[red]No job {ref}[/red]")
+        raise typer.Exit(1)
+    url = form_url(job)
+    try:
+        pw, ctx = launch(None, headless=True)
+    except Exception as exc:  # noqa: BLE001 - Chrome or Playwright missing
+        _llm_fail(f"could not start Chrome via Playwright: {exc}")
+    try:
+        with console.status("Reading the form...") if console.is_terminal else _null():
+            read = open_form(ctx.new_page(), url)
+    finally:
+        ctx.close()
+        pw.stop()
+    if read.login:
+        console.print("[red]the form needs a login; kestrel does not sign in for you[/red]")
+    path = save_form(read, job_dir(ws.data_dir / "drafts", job))
+    t = Table(box=None)
+    for c in ("", "Field", "Type", "Options"):
+        t.add_column(c, overflow="fold")
+    for f in read.fields:
+        t.add_row("*" if f.required else "", f.label or "[dim](no label)[/dim]", f.kind, ", ".join(f.options[:5]))
+    console.print(t)
+    if read.captcha:
+        console.print("[yellow]this form has a CAPTCHA: you will solve it yourself when you submit[/yellow]")
+    console.print(f"{len(read.fields)} fields saved to {path}. Next: `kestrel answers {job['num']}`.", highlight=False)
+    store.close()
+
+
+@app.command()
+def apply(
+    ref: str = typer.Argument(..., help="Job # (must be approved in `kestrel review`)."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Fill and screenshot, then close; do not wait to submit."),
+    wait: float = typer.Option(20, help="Minutes to wait for you to click Submit."),
+):
+    """Fill the approved application in Chrome. You check it and click Submit; kestrel records the receipt."""
+    from kestrel import approval
+    from kestrel.submit import fill, form_url, launch, open_form, wait_for_submit
+
+    ws, store = _open()
+    job = store.get(ref)
+    if not job:
+        console.print(f"[red]No job {ref}[/red]")
+        raise typer.Exit(1)
+    drafts_dir = ws.data_dir / "drafts"
+    try:
+        b = approval.check(store.db, drafts_dir, job)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    answers = json.loads(b.answers.read_text(encoding="utf-8"))["answers"] if b.answers else []
+    out_dir = ws.data_dir / "applications" / approval.job_dir(drafts_dir, job).name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    try:
+        pw, ctx = launch(ws.data_dir / "browser", headless=False)
+    except Exception as exc:  # noqa: BLE001 - Chrome or Playwright missing, or the profile is open
+        _llm_fail(f"could not start Chrome via Playwright: {exc}")
+    status = "dry-run"
+    try:
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        read = open_form(page, form_url(job))
+        if read.login:
+            console.print("[red]the form asks you to sign in; sign in yourself, then run apply again[/red]")
+            status = "login"
+        else:
+            rep = fill(page, read, answers, b.pdf)
+            page.screenshot(path=str(out_dir / f"filled-{stamp}.png"), full_page=True)
+            console.print(f"filled {len(rep.filled)} field(s); resume: {rep.uploaded or '[red]not uploaded[/red]'}",
+                          highlight=False)
+            for x in rep.left_empty:
+                console.print(f"  [red]required, no approved answer:[/red] {x}", highlight=False)
+            for x in rep.problems:
+                console.print(f"  [yellow]problem:[/yellow] {x}", highlight=False)
+            if read.captcha:
+                console.print("  [yellow]CAPTCHA on the form: solve it yourself[/yellow]")
+            if approval.check(store.db, drafts_dir, job).content_hash != b.content_hash:
+                raise ValueError("the approved files changed while filling; nothing to submit")
+            if not dry_run:
+                console.print(f"[bold]Check every field in Chrome and click Submit yourself.[/bold] Waiting up to "
+                              f"{wait:g} min for the confirmation page...")
+                status = wait_for_submit(page, wait)
+                if status == "submitted":
+                    receipt = out_dir / f"receipt-{stamp}.png"
+                    page.screenshot(path=str(receipt), full_page=True)
+                    store.set_stage(job["id"], Stage.SUBMITTED)
+                    store._event(job["id"], "applied", draft_version=b.version, content_hash=b.content_hash,
+                                 receipt=str(receipt), filled=len(rep.filled), via="kestrel apply")
+                    store.db.commit()
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        status = "error"
+    finally:
+        try:
+            ctx.close()
+        finally:
+            pw.stop()
+    msg = {"submitted": f"[green]submitted[/green]: receipt saved in {out_dir}",
+           "dry-run": f"dry run: screenshot in {out_dir}; nothing submitted",
+           "closed": "the browser was closed before a confirmation page; if you did submit, run "
+                     f"`kestrel applied {job['num']}`",
+           "timeout": f"no confirmation seen; if you submitted, run `kestrel applied {job['num']}`",
+           "login": "stopped at a login page", "error": "stopped"}.get(status, status)
+    console.print(msg, highlight=False)
+    store.close()

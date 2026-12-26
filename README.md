@@ -68,6 +68,10 @@ For India: Keka is supported because many Indian startups use it and its careers
 | `answers <#> [--questions F] [--packet \| --written F]` | Answer an application form: answer bank and profile first, free text written from your facts and verified, EEO questions declined unless you set them, questions only you can answer flagged. Writes `answers.md` next to the drafts |
 | `gaps [--top 20] [--interview]` | Requirements your best-scored jobs ask for that your facts don't show, most frequent first. `--interview` asks about each; a yes becomes a fact in your own words after you confirm it, a no goes on the upskill list |
 | `mcp` | Run the read-only MCP server (stdio) so an agent can list jobs and read scores, drafts and answers. It cannot apply, approve or edit |
+| `drafts` | Drafted jobs with resume version, answers and approval state |
+| `form <#>` | Read the hosted application form's real questions (headless; nothing is typed). `answers` then uses them |
+| `review [<#>] [--text]` | Open the local review page: resume, checks against your facts, editable answers; approve, snooze or reject. `--text` prints one job in the terminal |
+| `apply <#> [--dry-run] [--wait 20]` | Fill the approved application in Chrome and wait while **you** check it and click Submit; saves a screenshot and a receipt and marks the job submitted |
 | `applied <#>...` | Record applications you submitted yourself (counts toward the weekly cap and company limits) |
 | `cost [--days 30]` | LLM spend by purpose and model |
 | `doctor [--fix]` | Config, profile, database integrity, data folder and disk space, board health. `--fix` compacts and vacuums the database |
@@ -111,6 +115,21 @@ Measured on real postings: about $0.003-0.006 per scored job and $0.02-0.045 per
 - **generated**: free-text questions ("Why this company?") written from your cited facts and the posting, then checked like resume bullets (numbers, tools, scope words, filler, judge model). One that fails is left empty with the proposal shown.
 
 EEO and demographic questions are declined unless you set `answer_bank.eeo_gender` and the like. Salary is never invented. Questions only you can answer (family at the company, consents, how you heard) are flagged. Nothing is submitted; you paste or fill the answers yourself.
+
+### Review and apply (assisted)
+
+```bash
+kestrel draft 3880          # verified resume PDF
+kestrel form 3880           # read the real form's questions
+kestrel answers 3880        # answer them (bank, profile, verified free text)
+kestrel review              # check everything in the browser; edit answers; approve
+kestrel apply 3880          # Chrome opens the form, filled; you click Submit
+```
+
+- **Approval is bound to content.** It records a hash of the exact resume PDF and answer values. A new draft version or an edited answer voids it; `apply` refuses until you approve again. Approval is only possible on the review page: it is not an MCP tool and has no CLI flag, so an agent cannot approve its own work.
+- **The review page** runs on 127.0.0.1 only, and only the link kestrel prints works (it carries a one-time token). It shows the PDF, each bullet with the facts it came from, the keyword report, the requirement matrix and the answers.
+- **kestrel never clicks Submit.** `apply` uses your installed Chrome with a separate kestrel profile (`data/browser`). It uploads the approved resume first (some ATSs parse it and overwrite fields), fills only fields with an approved answer, matched by their visible label, and saves a screenshot. Required fields with no approved answer are listed and left empty. CAPTCHAs are yours to solve, and it stops at login pages. When the confirmation page appears it saves a receipt in `data/applications/` and marks the job submitted. If you close the browser first, record it with `kestrel applied <#>`.
+- Works with Lever, Ashby, Greenhouse and Keka forms. Workday and Indeed stay manual.
 
 ### MCP server (read-only)
 

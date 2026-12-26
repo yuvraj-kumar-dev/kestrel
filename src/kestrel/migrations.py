@@ -250,6 +250,22 @@ def _v12_stage2(db: sqlite3.Connection):
     """)
 
 
+def _v13_approvals(db: sqlite3.Connection):
+    """Stage 3: an approval binds a decision to the exact resume and answers (content_hash)."""
+    _script(db, """
+    CREATE TABLE approvals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL,
+        draft_version INTEGER,
+        content_hash TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        note TEXT,
+        at TEXT NOT NULL
+    );
+    CREATE INDEX approvals_job ON approvals(job_id, id);
+    """)
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_jobs,
     _v2_history,
@@ -263,6 +279,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v10_signals,
     _v11_incremental,
     _v12_stage2,
+    _v13_approvals,
 ]
 
 LATEST = len(MIGRATIONS)

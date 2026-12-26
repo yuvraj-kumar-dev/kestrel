@@ -35,7 +35,6 @@ from kestrel.draft import (
     Checked,
     _common_checks,
     _judge,
-    _slug,
     _unsupported_terms,
 )
 from kestrel.keywords import job_keywords
@@ -132,6 +131,9 @@ class Answer:
     fact_ids: list[str] = field(default_factory=list)
     proposed: str = ""
     problems: list[str] = field(default_factory=list)
+    kind: str = "text"
+    required: bool = False
+    options: list[str] = field(default_factory=list)
 
 
 def _norm(text: str) -> str:
@@ -406,8 +408,14 @@ def make_answers(gw: Gateway | None, job: dict, score: dict | None, profile: Pro
             else:
                 out[q.id] = Answer(q.id, q.label, w.text, "generated", "medium", True,
                                    "verified against your facts; read it before you submit", list(w.fact_ids))
-    ordered = [out[q.id] for q in questions]
-    folder = drafts_dir / f"{job['num']}-{_slug(job['company'])}-{_slug(job['title'])}"
+    ordered = []
+    for q in questions:
+        a = out[q.id]
+        a.kind, a.required, a.options = q.kind, q.required, list(q.options)
+        ordered.append(a)
+    from kestrel.approval import job_dir
+
+    folder = job_dir(drafts_dir, job)
     folder.mkdir(parents=True, exist_ok=True)
     report = {"job": {"num": job["num"], "company": job["company"], "title": job["title"]},
               "model": model or None, "answers": [asdict(a) for a in ordered]}
@@ -415,6 +423,33 @@ def make_answers(gw: Gateway | None, job: dict, score: dict | None, profile: Pro
     (folder / "answers.md").write_text(to_markdown(report), encoding="utf-8")
     report["path"] = str(folder / "answers.md")
     return report
+
+
+def save_edits(path: Path, edits: dict[str, str]) -> int:
+    """Apply values the user typed in the review UI. An edited answer becomes source 'user' and
+    needs no review. Returns how many changed. (Changing answers voids an earlier approval.)"""
+    report = json.loads(path.read_text(encoding="utf-8"))
+    changed = 0
+    for a in report["answers"]:
+        if a["qid"] not in edits:
+            continue
+        value = edits[a["qid"]].replace("\r\n", "\n").strip()
+        if value == (a.get("value") or ""):
+            continue
+        a.update(value=value, source="user", confidence="high", needs_review=not value,
+                 note="written by you" if value else "empty", problems=[])
+        changed += 1
+    if changed:
+        path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        path.with_suffix(".md").write_text(to_markdown(report), encoding="utf-8")
+    return changed
+
+
+def form_questions(path: Path) -> list[Question]:
+    """Questions saved by `kestrel form` (read from the hosted application form)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [Question(f["id"], f["label"], f.get("kind", "text"), bool(f.get("required")), f.get("options") or [])
+            for f in data.get("fields", []) if f.get("label")]
 
 
 def to_markdown(report: dict) -> str:
