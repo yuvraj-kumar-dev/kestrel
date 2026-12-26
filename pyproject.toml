@@ -35,6 +35,8 @@ packages = ["src/kestrel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not eval'"
+markers = ["eval: live-model evals (uv run pytest -m eval); need an API key and cost a few cents"]
 
 [tool.ruff]
 line-length = 120

@@ -1,4 +1,4 @@
-"""Stage 2 commands: setup --resume, score, why, draft, cost, llm check.
+"""Stage 2 commands: setup --resume, score, why, draft, answers, gaps, applied, mcp, cost, llm check.
 
 Registered on the main app at the end of kestrel.cli. LLM modules are imported inside each
 command so the rest of the CLI starts fast.
@@ -435,3 +435,172 @@ def applied(
                       + (f" (resume v{draft})" if draft else ""), highlight=False)
     console.print("[dim]When you hear back: `kestrel outcome <#> interview|rejected|offer|ghosted`.[/dim]")
     store.close()
+
+
+# ---- answers ----------------------------------------------------------------------------------------
+
+@app.command()
+def answers(
+    ref: str = typer.Argument(..., help="Job # from `kestrel jobs`."),
+    questions: Path = typer.Option(None, exists=True, dir_okay=False,
+                                   help="The form's questions: .txt (one per line) or .yaml. Default: the "
+                                        "Greenhouse form when the job is on Greenhouse, else common questions."),
+    packet: bool = typer.Option(False, help="Print the task for the free-text answers (for an agent), then stop."),
+    written: Path = typer.Option(None, help="Use this answers JSON (written by an agent from --packet). It is "
+                                            "still checked against your facts and by the judge model."),
+    agent: str = typer.Option("agent", help="Who wrote --written, recorded in the report."),
+):
+    """Answer an application form: bank and profile first, verified free text last; flags what only you know."""
+    from kestrel import answers as A
+    from kestrel.http import RetryingClient
+    from kestrel.llm import LLMError
+
+    ws, store = _open()
+    profile = _profile_or_exit(ws)
+    job, data = _score_row(store, ref)
+    job = dict(job)
+    if questions:
+        qs = A.load_questions(questions)
+    else:
+        qs = None
+        if job["source"] == "greenhouse":
+            client = RetryingClient(attempts=2)
+            try:
+                qs = A.fetch_greenhouse_questions(client, job)
+            except Exception as exc:  # noqa: BLE001 - a network failure falls back to the defaults
+                console.print(f"[yellow]could not fetch the Greenhouse form ({exc}); using common questions[/yellow]")
+            finally:
+                client.client.close()
+        if qs is None:
+            console.print("[dim]using common questions; pass --questions with the form's own for a real "
+                          "application[/dim]")
+            qs = A.DEFAULT_QUESTIONS
+    pdf = store.db.execute("SELECT path FROM drafts WHERE job_id = ? AND status = 'drafted' ORDER BY version DESC",
+                           (job["id"],)).fetchone()
+    gw = _gateway(ws, store)
+    try:
+        given = A.WrittenAnswers.model_validate_json(written.read_text(encoding="utf-8")) if written else None
+        with console.status("Answering...") if console.is_terminal else _null():
+            report = A.make_answers(gw, job, data, profile, qs, ws.data_dir / "drafts", pdf[0] if pdf else "",
+                                    written=given, author=agent if written else "", packet_only=packet)
+    except LLMError as exc:
+        _llm_fail(f"{exc}\nOr let an agent write them: `kestrel answers {ref} --packet`, then --written file.json.")
+    if packet:
+        print(json.dumps(report["packet"], indent=2, ensure_ascii=False) if report["packet"] else
+              "No free-text questions: nothing for an agent to write.")
+        store.close()
+        return
+    t = Table(box=None)
+    for c in ("", "Question", "Answer", "From"):
+        t.add_column(c, overflow="fold")
+    for a in report["answers"]:
+        mark = "[yellow]review[/yellow]" if a["needs_review"] else "[green]ok[/green]"
+        value = a["value"] or f"[dim]{a['note'] or '(empty)'}[/dim]"
+        t.add_row(mark, a["label"][:70], value[:160], a["source"])
+    console.print(t)
+    for a in report["answers"]:
+        if a["proposed"]:
+            console.print(f"[yellow]not used[/yellow] {a['label'][:60]}: {'; '.join(a['problems'])}", highlight=False)
+    review = sum(a["needs_review"] for a in report["answers"])
+    console.print(f"{len(report['answers'])} answers, {review} to review: {report['path']}", highlight=False)
+    if gw.calls:
+        console.print(f"[dim]LLM cost ${gw.spent:.4f}[/dim]")
+    store.close()
+
+
+# ---- gaps -------------------------------------------------------------------------------------------
+
+@app.command()
+def gaps(
+    top: int = typer.Option(20, "--top", "-k", help="Look at this many best-scored jobs."),
+    interview: bool = typer.Option(False, "--interview", "-i", help="Ask about each gap; a yes becomes a fact "
+                                                                     "(your words, after you confirm)."),
+    limit: int = typer.Option(15, help="Show or ask about at most this many gaps."),
+):
+    """Requirements your best jobs ask for that your facts do not show, most frequent first."""
+    from kestrel.gaps import DECLINED_KEY, add_fact, blocks, collect_gaps
+
+    ws, store = _open()
+    profile = _profile_or_exit(ws)
+    declined = set(json.loads(store.get_meta(DECLINED_KEY) or "[]"))
+    found = collect_gaps(store.db, profile, top, declined)[:limit]
+    if not found:
+        console.print("No gaps found in the scored jobs (or nothing is scored yet: run `kestrel score`).")
+        store.close()
+        return
+    t = Table(box=None)
+    for c in ("Jobs", "Must", "Gap", "e.g."):
+        t.add_column(c, overflow="fold")
+    for g in found:
+        hint = " [cyan](in your profile: rescore)[/cyan]" if g.in_profile else ""
+        example = next((e for e in g.examples if e.strip().lower() != g.term.lower()), "")
+        t.add_row(str(g.count), str(g.must), g.term[:110] + hint, example[:80])
+    console.print(t)
+    if declined:
+        console.print(f"[dim]upskill list (you said no): {', '.join(sorted(declined))}[/dim]")
+    if not interview:
+        console.print("[dim]`kestrel gaps --interview` turns real experience into facts.[/dim]")
+        store.close()
+        return
+    data = ws.load_profile()
+    places = blocks(data)
+    added = 0
+    for g in found:
+        if g.in_profile:
+            continue
+        ans = typer.prompt(f"\n{g.term} is asked by {g.count} job(s). Real experience? (y/n/s=skip/q=quit)",
+                           default="s").strip().lower()
+        if ans.startswith("q"):
+            break
+        if ans.startswith("n"):
+            declined.add(g.term)
+            continue
+        if not ans.startswith("y"):
+            continue
+        for i, (_, label) in enumerate(places, 1):
+            console.print(f"  {i}. {label}", highlight=False)
+        pick = typer.prompt("Where did you use it? (number)", type=int, default=1)
+        if not 1 <= pick <= len(places):
+            continue
+        text = typer.prompt("What did you do with it, in one sentence? Include a number only if it is true").strip()
+        if not text:
+            continue
+        console.print(f"  new fact: {text} [dim](skills: {g.term})[/dim]", highlight=False)
+        if typer.confirm("Add this to your profile?", default=True):
+            fid = add_fact(data, places[pick - 1][0], text, [g.term])
+            console.print(f"  added {fid}")
+            added += 1
+    store.set_meta(DECLINED_KEY, json.dumps(sorted(declined)))
+    if added:
+        report = validate_profile(data)
+        if not report.ok:
+            for e in report.errors:
+                console.print(f"[red]profile error[/red] {e}")
+            console.print("[red]not saved[/red]")
+            store.close()
+            raise typer.Exit(1)
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        ws.profile_path.with_name(f"master.{stamp}.bak.yaml").write_text(
+            ws.profile_path.read_text(encoding="utf-8"), encoding="utf-8")
+        ws.profile_path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=110),
+                                   encoding="utf-8")
+        console.print(f"saved {added} new fact(s) to {ws.profile_path.name} (backup kept). "
+                      "Run `kestrel score --rescore` to see the effect.")
+    store.close()
+
+
+# ---- mcp ----------------------------------------------------------------------------------------------
+
+@app.command()
+def mcp():
+    """Run the read-only MCP server on stdio (jobs, scores, drafts, answers). It cannot apply or approve."""
+    import sys
+
+    from kestrel.mcp_server import Server
+
+    ws, store = _open()  # creates and migrates the database if needed
+    store.close()
+    for stream in (sys.stdin, sys.stdout):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    Server(ws.db_path, ws.data_dir / "drafts").serve()

@@ -62,6 +62,9 @@ By hand:
 | `score [--top 20] [--rescore] [--dry-run]` | Score the best-matching shortlisted jobs against your facts |
 | `why <#>` | A score explained: every requirement with the facts that support it, the dimensions, the caps |
 | `draft <#> [--pages N] [--packet \| --rewrite F]` | Tailored resume PDF for the job's keywords; every line verified against your facts or replaced by them; ATS report |
+| `answers <#> [--questions F] [--packet \| --written F]` | Answer an application form: answer bank and profile first, free text written from your facts and verified, EEO questions declined unless you set them, questions only you can answer flagged. Writes `answers.md` next to the drafts |
+| `gaps [--top 20] [--interview]` | Requirements your best-scored jobs ask for that your facts don't show, most frequent first. `--interview` asks about each; a yes becomes a fact in your own words after you confirm it, a no goes on the upskill list |
+| `mcp` | Run the read-only MCP server (stdio) so an agent can list jobs and read scores, drafts and answers. It cannot apply, approve or edit |
 | `applied <#>...` | Record applications you submitted yourself (counts toward the weekly cap and company limits) |
 | `cost [--days 30]` | LLM spend by purpose and model |
 | `doctor [--fix]` | Config, profile, database integrity, data folder and disk space, board health. `--fix` compacts and vacuums the database |
@@ -95,6 +98,24 @@ Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in your environment (never in `kestr
 - Default models: Claude Haiku 5.5 / Sonnet 5.5, or Gemini 3.5 Flash-Lite / 3.6 Flash. Change them under `llm.models`. Prices are list prices at the time of writing; override them under `llm.prices`.
 
 Measured on real postings: about $0.003-0.006 per scored job and $0.02-0.045 per draft on Gemini.
+
+### Application answers
+
+`kestrel answers <#>` reads the form's questions from Greenhouse when the job is there, or from `--questions form.txt` (one question per line, or YAML with options), else a set of common questions. Each answer records where it came from:
+
+- **answer bank** (`answer_bank` in master.yaml: `notice_period`, `salary_expectation`, `sponsorship_required`, `relocation`, `why_leaving`, or any key of your own, matched to the question's wording);
+- **profile** (name, contact, links, location, work authorization, current employer, degree);
+- **generated**: free-text questions ("Why this company?") written from your cited facts and the posting, then checked like resume bullets (numbers, tools, scope words, filler, judge model). One that fails is left empty with the proposal shown.
+
+EEO and demographic questions are declined unless you set `answer_bank.eeo_gender` and the like. Salary is never invented. Questions only you can answer (family at the company, consents, how you heard) are flagged. Nothing is submitted; you paste or fill the answers yourself.
+
+### MCP server (read-only)
+
+```bash
+claude mcp add kestrel -- uv run --directory /path/to/kestrel kestrel mcp
+```
+
+Tools: `list_jobs`, `get_job`, `get_score`, `list_drafts`, `get_draft`, `get_answers`. The database is opened read-only. Approving and submitting are not tools, and never will be.
 
 ### How discovery stays fast
 
@@ -145,6 +166,13 @@ Personal data (`data/`, `kestrel.yaml`) is gitignored.
 
 ```bash
 uv run pytest
+```
+
+`tests/evals/` holds the Stage 2 evals. The offline ones run with every `pytest`. The fabrication red-team gives 15 postings that demand tools and numbers the test profile lacks, to a writer that obeys them and a judge that approves everything; the final drafts must contain none of it. The injection eval checks that hidden instructions are flagged and never reach a draft or move a score. `uv run pytest -m eval` runs the live evals with your key: score stability (3 fresh runs per posting, spread of 5 points at most), and tier agreement and requirement-extraction F1 against your own labels in `data/evals/labels.yaml`:
+
+```yaml
+tiers: {3544: apply, 3288: skip}          # job # -> the tier you would give it
+must_haves: {3544: [Python, SQL, A/B testing]}
 ```
 
 `tests/test_live_contract.py` fetches one real board per ATS and checks the fields kestrel reads. It is skipped unless `KESTREL_LIVE=1`, and runs nightly in CI (`.github/workflows/contract.yml`), never on push.
