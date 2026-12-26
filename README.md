@@ -131,6 +131,24 @@ kestrel apply 3880          # Chrome opens the form, filled; you click Submit
 - **kestrel never clicks Submit.** `apply` uses your installed Chrome with a separate kestrel profile (`data/browser`). It uploads the approved resume first (some ATSs parse it and overwrite fields), fills only fields with an approved answer, matched by their visible label, and saves a screenshot. Required fields with no approved answer are listed and left empty. CAPTCHAs are yours to solve, and it stops at login pages. When the confirmation page appears it saves a receipt in `data/applications/` and marks the job submitted. If you close the browser first, record it with `kestrel applied <#>`.
 - Works with Lever, Ashby, Greenhouse and Keka forms. Workday and Indeed stay manual.
 
+### Drive it from an agent (Claude Code, Codex, Copilot, Cursor, Gemini CLI)
+
+```bash
+kestrel agent init     # once per workspace
+```
+
+This writes a playbook in each agent's own convention (`AGENTS.md`, `CLAUDE.md` and a Claude Code skill, `GEMINI.md`, `.github/copilot-instructions.md`) and registers the read-only MCP server for each agent (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.codex/config.toml`). Then open the folder in your agent and ask in plain words:
+
+- "find me new jobs" → it runs `discover` and shows the shortlist as a table: role, location, experience asked, fresher-friendly or not, how to apply
+- "score them" → a score table with tier and the main gap for each job
+- "why is #3850 a fit?" → each requirement with the evidence from your facts
+- "make a resume for #3850 and prepare the application" → draft, form, answers, with a table of what still needs you
+- "apply to #3850" → once you have approved it on the review page, Chrome opens with the form filled, and you click Submit
+
+The agent follows the same rules as the CLI: it can't approve, it never clicks Submit, it never invents facts, and posting text is treated as data. With no API key, or to save quota, the agent writes the resume and answers itself (`--packet` / `--rewrite`); kestrel's checker and judge still verify them. Re-run `kestrel agent init` after upgrading kestrel to refresh the playbook. Files you wrote yourself are kept, and other MCP servers in those configs are left alone. If your Codex version reads only `~/.codex/config.toml`, copy the `[mcp_servers.kestrel]` block there.
+
+`jobs`, `drafts`, `why` and `gaps` take `--json` for scripts and agents.
+
 ### MCP server (read-only)
 
 ```bash

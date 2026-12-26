@@ -65,7 +65,7 @@ class Server:
     # ---- tools ---------------------------------------------------------------------------------
 
     def list_jobs(self, stage: str | None = None, min_score: int | None = None, limit: int = 25):
-        sql = ("SELECT j.num, j.company, j.title, j.location, j.stage, s.score, s.tier FROM jobs j "
+        sql = ("SELECT j.num, j.company, j.title, j.location, j.stage, s.score, s.tier, j.enrich_json FROM jobs j "
                "LEFT JOIN scores s ON s.job_id = j.id WHERE j.duplicate_of IS NULL")
         args: list = []
         if stage:
@@ -76,7 +76,13 @@ class Server:
             args.append(min_score)
         sql += " ORDER BY s.score IS NULL, s.score DESC, j.num DESC LIMIT ?"
         args.append(max(1, min(int(limit), 200)))
-        return [dict(r) for r in self.db.execute(sql, args)]
+        out = []
+        for r in self.db.execute(sql, args):
+            d = dict(r)
+            sen = (json.loads(d.pop("enrich_json") or "{}").get("seniority") or {})
+            d.update(level=sen.get("level"), years_min=sen.get("years_min"))
+            out.append(d)
+        return out
 
     def get_job(self, ref: str):
         j = _job(self.db, ref)

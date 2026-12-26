@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "kestrel": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "kestrel",
+        "mcp"
+      ]
+    }
+  }
+}

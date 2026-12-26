@@ -434,11 +434,16 @@ def jobs(
     limit: int = typer.Option(50, "--limit", "-n"),
     include_closed: bool = typer.Option(False, "--include-closed", help="Also list jobs no longer posted."),
     wide: bool = typer.Option(False, "--wide", "-w", help="Every column, nothing truncated."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output (for agents and scripts)."),
 ):
     """List jobs. ! marks a posting with instruction-shaped text aimed at AI tools (see `show`)."""
     _, store = _open()
     stages = None if "all" in stage else stage
     rows = store.query(stages=stages, company=company, search=search, limit=limit, open_only=not include_closed)
+    if as_json:
+        print(json.dumps([job_summary(store, r) for r in rows], ensure_ascii=False, indent=1))
+        store.close()
+        return
     table = Table(show_lines=False, box=None if not wide else box_mod.SQUARE, pad_edge=False)
     cols = ["#", "", "Company", "Title", "Location", "Posted", "Legit"] + (["Apply via", "Stage"] if wide else [])
     for col in cols:
@@ -453,6 +458,19 @@ def jobs(
     console.print(table)
     console.print(f"{len(rows)} shown" + ("" if wide else "  (--wide for every column)"))
     store.close()
+
+
+def job_summary(store, r) -> dict:
+    """One job as plain data: what an agent needs to show a row and decide the next step."""
+    enrich = json.loads(r["enrich_json"]) if r["enrich_json"] else {}
+    sen = enrich.get("seniority") or {}
+    s = store.db.execute("SELECT score, tier FROM scores WHERE job_id = ?", (r["id"],)).fetchone()
+    return {"num": r["num"], "company": r["company"], "title": r["title"], "location": r["location"] or "",
+            "remote": bool(r["remote"]), "posted": (r["posted_at"] or "")[:10], "stage": r["stage"],
+            "level": sen.get("level"), "years_min": sen.get("years_min"),
+            "score": s["score"] if s else None, "tier": s["tier"] if s else None,
+            "apply_via": r["apply_method"], "url": r["url"], "legitimacy": r["legitimacy"],
+            "ai_text_flag": r["injection_flags"] not in (None, "[]")}
 
 
 _LEGIT_STYLE = {"high": "high", "medium": "[yellow]medium[/yellow]", "low": "[red]low[/red]"}

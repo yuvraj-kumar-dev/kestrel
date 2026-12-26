@@ -239,13 +239,20 @@ def _score_row(store, ref: str):
 
 
 @app.command()
-def why(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`.")):
+def why(ref: str = typer.Argument(..., help="Job # from `kestrel jobs`."),
+        as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")):
     """Explain a job's score: each requirement with the facts that support it, dimensions and caps."""
     ws, store = _open()
     job, data = _score_row(store, ref)
     if not data:
         console.print(f"#{job['num']} is not scored yet. Run `kestrel score`.")
         raise typer.Exit(1)
+    if as_json:
+        keep = ("score", "raw", "tier", "confidence", "caps", "dims", "why", "matrix", "years", "years_min", "notes")
+        print(json.dumps({"num": job["num"], "company": job["company"], "title": job["title"],
+                          **{k: data.get(k) for k in keep}}, ensure_ascii=False, indent=1))
+        store.close()
+        return
     profile = validate_profile(ws.load_profile()).profile
     facts = profile.facts() if profile else {}
     style = {"apply": "green", "maybe": "yellow"}.get(data["tier"], "red")
@@ -523,6 +530,7 @@ def gaps(
     interview: bool = typer.Option(False, "--interview", "-i", help="Ask about each gap; a yes becomes a fact "
                                                                      "(your words, after you confirm)."),
     limit: int = typer.Option(15, help="Show or ask about at most this many gaps."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output (no interview)."),
 ):
     """Requirements your best jobs ask for that your facts do not show, most frequent first."""
     from kestrel.gaps import DECLINED_KEY, add_fact, blocks, collect_gaps
@@ -531,6 +539,11 @@ def gaps(
     profile = _profile_or_exit(ws)
     declined = set(json.loads(store.get_meta(DECLINED_KEY) or "[]"))
     found = collect_gaps(store.db, profile, top, declined)[:limit]
+    if as_json:
+        print(json.dumps([{"term": g.term, "jobs": g.jobs, "must": g.must, "example": (g.examples or [""])[0],
+                           "already_in_profile": g.in_profile} for g in found], ensure_ascii=False, indent=1))
+        store.close()
+        return
     if not found:
         console.print("No gaps found in the scored jobs (or nothing is scored yet: run `kestrel score`).")
         store.close()
@@ -616,7 +629,7 @@ def mcp():
 # ---- Stage 3: drafts, review, form, apply -------------------------------------------------------------
 
 @app.command()
-def drafts():
+def drafts(as_json: bool = typer.Option(False, "--json", help="Machine-readable output.")):
     """Drafted jobs with their approval state."""
     from kestrel import approval
 
@@ -625,6 +638,19 @@ def drafts():
         "SELECT j.*, max(d.version) AS v, s.score FROM jobs j "
         "JOIN drafts d ON d.job_id = j.id AND d.status = 'drafted' LEFT JOIN scores s ON s.job_id = j.id "
         "GROUP BY j.id ORDER BY s.score DESC").fetchall()
+    if as_json:
+        out = []
+        for r in rows:
+            state, detail = approval.status(store.db, ws.data_dir / "drafts", r)
+            folder = approval.job_dir(ws.data_dir / "drafts", r)
+            b = approval.bundle(store.db, ws.data_dir / "drafts", r)
+            out.append({"num": r["num"], "company": r["company"], "title": r["title"], "score": r["score"],
+                        "resume_version": r["v"], "pdf": str(b.pdf) if b else None,
+                        "answers": (folder / "answers.json").exists(), "form_read": (folder / "form.json").exists(),
+                        "approval": "submitted" if r["stage"] == Stage.SUBMITTED.value else state, "detail": detail})
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+        store.close()
+        return
     if not rows:
         console.print("No drafts yet. `kestrel draft <#>` writes one.")
         return
@@ -813,3 +839,25 @@ def apply(
            "login": "stopped at a login page", "error": "stopped"}.get(status, status)
     console.print(msg, highlight=False)
     store.close()
+
+
+# ---- agents -----------------------------------------------------------------------------------------
+
+agent_app = typer.Typer(help="Let a coding agent (Claude Code, Codex, Copilot, Cursor, Gemini CLI) drive kestrel.",
+                        no_args_is_help=True)
+app.add_typer(agent_app, name="agent")
+
+
+@agent_app.command("init")
+def agent_init(force: bool = typer.Option(False, help="Replace playbook files you wrote yourself.")):
+    """Write the agent playbook (AGENTS.md, CLAUDE.md, a Claude skill, ...) and MCP configs into this workspace."""
+    from kestrel.agent import install
+
+    ws, store = _open()
+    store.close()
+    for rel, state in install(ws.root, force):
+        style = "green" if state in ("created", "updated") else "dim"
+        console.print(f"[{style}]{state:>9}[/{style}] {rel}" if len(state) <= 9 else f"[dim]{rel}: {state}[/dim]",
+                      highlight=False)
+    console.print("\nOpen this folder in your agent and ask in plain words, e.g. [bold]\"find me new jobs and show "
+                  "the shortlist\"[/bold]. Approval and Submit stay with you.")
