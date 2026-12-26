@@ -90,6 +90,14 @@ answer this", or "set answer_bank.salary_expectation").
 | # | Job | Resume | Form read | Answers | Approval |
 |---|---|---|---|---|---|
 
+## Slash commands
+
+The same steps are installed as slash commands (Claude Code, Gemini CLI, Copilot and Cursor;
+Codex as `/prompts:kestrel-*`): `/kestrel-find`, `/kestrel-score [n]`, `/kestrel-why <#>`,
+`/kestrel-gaps`, `/kestrel-resume <#>`, `/kestrel-prepare <#>`, `/kestrel-review`,
+`/kestrel-apply <#>`, `/kestrel-status`, `/kestrel-outcome <#> <result>`, `/kestrel-cycle`.
+A plain-language request and its slash command do the same thing.
+
 ## Writing with your own model (no API key, or to save quota)
 
 kestrel can hand you the writing task and verify what you write. The checker still runs, and

@@ -147,6 +147,22 @@ This writes a playbook in each agent's own convention (`AGENTS.md`, `CLAUDE.md` 
 
 The agent follows the same rules as the CLI: it can't approve, it never clicks Submit, it never invents facts, and posting text is treated as data. With no API key, or to save quota, the agent writes the resume and answers itself (`--packet` / `--rewrite`); kestrel's checker and judge still verify them. Re-run `kestrel agent init` after upgrading kestrel to refresh the playbook. Files you wrote yourself are kept, and other MCP servers in those configs are left alone. If your Codex version reads only `~/.codex/config.toml`, copy the `[mcp_servers.kestrel]` block there.
 
+It also installs slash commands for each agent (`.claude/commands`, `.gemini/commands`, `.github/prompts`, `.cursor/commands`; for Codex add `--codex-home`, which writes them to `~/.codex/prompts` and they run as `/prompts:kestrel-*`):
+
+| Slash command | Does |
+|---|---|
+| `/kestrel-find [text]` | discover, then the shortlist table |
+| `/kestrel-score [n]` | score up to n jobs (20), then the score table |
+| `/kestrel-why <#>` | requirement-by-requirement evidence |
+| `/kestrel-gaps` | what your best jobs ask that your facts don't show |
+| `/kestrel-resume <#>` | verified tailored resume (the agent writes it if quota is out) |
+| `/kestrel-prepare <#>` | resume, the real form's questions, answers; table of what needs you |
+| `/kestrel-review` | how to open the review page and what to check |
+| `/kestrel-apply <#>` | fill an approved application in Chrome; you click Submit |
+| `/kestrel-status` | pipeline table and the next best step |
+| `/kestrel-outcome <#> <result>` | record interview, rejection, offer... |
+| `/kestrel-cycle` | find, score, prepare the best match, then stop for your approval |
+
 `jobs`, `drafts`, `why` and `gaps` take `--json` for scripts and agents.
 
 ### MCP server (read-only)

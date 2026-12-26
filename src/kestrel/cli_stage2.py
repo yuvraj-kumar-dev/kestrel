@@ -8,6 +8,7 @@ command so the rest of the CLI starts fast.
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -849,15 +850,21 @@ app.add_typer(agent_app, name="agent")
 
 
 @agent_app.command("init")
-def agent_init(force: bool = typer.Option(False, help="Replace playbook files you wrote yourself.")):
+def agent_init(force: bool = typer.Option(False, help="Replace playbook files you wrote yourself."),
+               codex_home: bool = typer.Option(False, "--codex-home", help="Also add the slash commands to "
+                                               "~/.codex/prompts (Codex reads prompts only from your home folder).")):
     """Write the agent playbook (AGENTS.md, CLAUDE.md, a Claude skill, ...) and MCP configs into this workspace."""
     from kestrel.agent import install
 
     ws, store = _open()
     store.close()
-    for rel, state in install(ws.root, force):
+    home = (Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")) if codex_home else None
+    for rel, state in install(ws.root, force, home):
         style = "green" if state in ("created", "updated") else "dim"
         console.print(f"[{style}]{state:>9}[/{style}] {rel}" if len(state) <= 9 else f"[dim]{rel}: {state}[/dim]",
                       highlight=False)
     console.print("\nOpen this folder in your agent and ask in plain words, e.g. [bold]\"find me new jobs and show "
-                  "the shortlist\"[/bold]. Approval and Submit stay with you.")
+                  "the shortlist\"[/bold], or type a slash command: /kestrel-find, /kestrel-score, /kestrel-why <#>, "
+                  "/kestrel-prepare <#>, /kestrel-apply <#>, /kestrel-status, /kestrel-cycle. "
+                  "Approval and Submit stay with you." + ("" if codex_home else
+                  " (Codex: add --codex-home to install them as /prompts:kestrel-*.)"))

@@ -12,9 +12,9 @@ from kestrel.agent import MARK, install
 
 def test_install_writes_every_convention_and_is_idempotent(tmp_path):
     done = dict(install(tmp_path))
-    assert set(done) == {"AGENTS.md", "GEMINI.md", ".github/copilot-instructions.md", "CLAUDE.md",
-                         ".claude/skills/kestrel/SKILL.md", ".mcp.json", ".cursor/mcp.json", ".gemini/settings.json",
-                         ".vscode/mcp.json", ".codex/config.toml"}
+    assert {"AGENTS.md", "GEMINI.md", ".github/copilot-instructions.md", "CLAUDE.md",
+            ".claude/skills/kestrel/SKILL.md", ".mcp.json", ".cursor/mcp.json", ".gemini/settings.json",
+            ".vscode/mcp.json", ".codex/config.toml"} <= set(done)
     assert set(done.values()) == {"created"}
     agents = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert agents.startswith(MARK) and "`kestrel discover`" not in agents and "Never approve and never submit" in agents
@@ -72,3 +72,33 @@ def test_json_outputs_for_agents(tmp_path, monkeypatch):
     assert res.exit_code == 0
     assert runner.invoke(app, ["agent", "init"]).exit_code == 0
     assert (tmp_path / "AGENTS.md").exists()
+
+
+def test_slash_commands_for_every_agent_parse_and_use_each_argument_syntax(tmp_path):
+    import tomllib
+
+    from kestrel.agent.commands import COMMANDS
+
+    done = dict(install(tmp_path, codex_home=tmp_path / "codexhome"))
+    n = len(COMMANDS)
+    assert done[f".claude/commands/kestrel-*.md ({n})"] == "created"
+    for c in COMMANDS:
+        claude = (tmp_path / f".claude/commands/kestrel-{c.name}.md").read_text(encoding="utf-8")
+        head = yaml.safe_load(claude.split("---")[1])
+        assert head["description"] == c.description and ("{ARGS}" not in claude and "{RUN}" not in claude)
+        assert "kestrel " in claude and "never approve or submit" in claude
+        gem = tomllib.loads((tmp_path / f".gemini/commands/kestrel-{c.name}.toml").read_text(encoding="utf-8"))
+        assert gem["description"] == c.description and "kestrel" in gem["prompt"]
+        cop = (tmp_path / f".github/prompts/kestrel-{c.name}.prompt.md").read_text(encoding="utf-8")
+        assert yaml.safe_load(cop.split("---")[1])["mode"] == "agent"
+        assert (tmp_path / f".cursor/commands/kestrel-{c.name}.md").exists()
+        assert (tmp_path / f"codexhome/prompts/kestrel-{c.name}.md").exists()
+    why = (tmp_path / ".claude/commands/kestrel-why.md").read_text(encoding="utf-8")
+    assert "kestrel why $ARGUMENTS --json" in why
+    assert "{{args}}" in (tmp_path / ".gemini/commands/kestrel-why.toml").read_text(encoding="utf-8")
+    assert "${input:args:" in (tmp_path / ".github/prompts/kestrel-why.prompt.md").read_text(encoding="utf-8")
+    # your own command with the same name is kept
+    mine = tmp_path / ".claude/commands/kestrel-find.md"
+    mine.write_text("my version", encoding="utf-8")
+    install(tmp_path)
+    assert mine.read_text(encoding="utf-8") == "my version"
